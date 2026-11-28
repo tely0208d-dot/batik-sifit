@@ -1,4 +1,4 @@
-<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>バイトシフト調整ver47</title>
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>バイトシフト調整ver48</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script><style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f6f7f9;--card:#fff;--tx:#1d2330;--mu:#6b7385;--bd:#e3e6ec;--ac:#3b6cf6;--bad:#e5484d}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
@@ -15,6 +15,7 @@ html{scroll-padding-top:env(safe-area-inset-top,0px)}
 .f{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}.f label{flex:1;min-width:90px;font-size:12px;color:var(--mu)}
 input,select{width:100%;padding:8px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font-size:15px}input[type=checkbox]{width:auto}input[type=color]{width:44px;padding:2px}
 button.pri{width:100%;padding:11px;border:0;border-radius:10px;background:var(--ac);color:#fff;font-size:15px;margin-top:6px}button.sub{padding:9px 12px;border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--tx)}
+button.danger{background:var(--bad);color:#fff;border-color:var(--bad)}
 .tp{padding:5px 9px;border:1px solid var(--bd);border-radius:14px;background:var(--bg);color:var(--tx);margin:2px;font-size:13px}
 .ov{position:fixed;inset:0;background:#0008;display:flex;align-items:flex-end;z-index:9}.sh{background:var(--card);width:100%;max-width:640px;margin:0 auto;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));max-height:85%;overflow:auto}
 .row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--bd)}.row span:nth-child(2){flex:1}.dot{width:12px;height:12px;border-radius:50%}
@@ -37,13 +38,335 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1p
 @media print{#app>.ps.yr{display:none!important}html.pyr #app>.ps.yr{display:flex!important}html.pyr #app>.ps.mo{display:none!important}.yt{width:100%;border-collapse:collapse;font-size:10px}.yt th,.yt td{border:1px solid #777;padding:1mm 1.5mm;text-align:right}.yt th{background:#eee;text-align:center}.yt td:first-child,.yt th:first-child{text-align:left}.yk{display:flex;gap:3mm}.yk>div{flex:1;border:1px solid #555;border-radius:1.5mm;padding:2mm;font-size:10px}.yk b{font-size:15px}.ybar{height:3mm;border:1px solid #555;margin:1mm 0}.ybar>i{display:block;height:100%;background:#555}}
 .cw{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}.cr{margin-top:10px}@media(min-width:900px){#app{max-width:1100px}.cw{grid-template-columns:minmax(0,1fr) 360px}.cr{margin-top:0;position:sticky;top:8px;align-self:start;max-height:calc(100vh - 16px);overflow:auto}}
 @media print{#app>.ps.ms{display:none!important}html.pms #app>.ps.ms{display:flex!important}html.pms #app>.ps.mo,html.pms #app>.ps.yr{display:none!important}html.pyr #app>.ps.ms{display:none!important}}
-.auth-wrap{max-width:420px;margin:32px auto;background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:18px}
-.auth-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;padding:8px 12px;background:var(--card);border:1px solid var(--bd);border-radius:10px;font-size:13px}
+.auth-wrap{max-width:440px;margin:24px auto;background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:18px}
+.auth-bar{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;padding:8px 12px;background:var(--card);border:1px solid var(--bd);border-radius:10px;font-size:13px}
+.sec-alert{background:rgba(229,72,77,.12);border:1px solid var(--bad);color:var(--bad);border-radius:10px;padding:10px;margin-bottom:10px;font-size:13px}
+.otp-box{background:var(--bg);border:1px dashed var(--ac);border-radius:10px;padding:10px;margin:8px 0;font-size:13px}
 </style></head><body><div id="app"></div>
 <script>
-const $=s=>document.querySelector(s),BASE_KEY='baito-v1',USERS_KEY='baito-users-v1',CURR_USER_KEY='baito-curr-user-v1',WD=['日','月','火','水','木','金','土'],P=n=>String(n).padStart(2,'0');
+const $=s=>document.querySelector(s),BASE_KEY='baito-v1',USERS_KEY='baito-users-v1',CURR_USER_KEY='baito-curr-user-v1',SYNC_CFG_KEY='baito-sync-cfg-v1',SEC_CFG_KEY='baito-sec-cfg-v1',SEC_LOG_KEY='baito-sec-log-v1',WD=['日','月','火','水','木','金','土'],P=n=>String(n).padStart(2,'0');
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let CURR_USER=null,KEY=BASE_KEY,authMode='login',authErr='';
+let CURR_USER=null,KEY=BASE_KEY,authMode='login',authErr='',authInfo='',syncOpen=false,syncStatus='',syncBusy=false,secOpen=false,secStatus='';
+let pendingOtp=null;
+
+function loadSecCfg(){
+  const defSec={
+    notifyEmail:'',
+    webhookUrl:'',
+    emailjsPublicKey:'',
+    emailjsServiceId:'',
+    emailjsTemplateId:'',
+    maxAttempts:3,
+    autoWipeOnIntrusion:true,
+    requireOtpOnNewDevice:true,
+    trustedDevices:[]
+  };
+  try{const x=localStorage.getItem(SEC_CFG_KEY);return Object.assign(defSec,x?JSON.parse(x):{})}catch(e){return defSec}
+}
+function saveSecCfg(c){try{localStorage.setItem(SEC_CFG_KEY,JSON.stringify(c))}catch(e){}}
+let SEC_CFG=loadSecCfg();
+
+function loadSecLog(){try{const x=localStorage.getItem(SEC_LOG_KEY);return x?JSON.parse(x):[]}catch(e){return[]}}
+function saveSecLog(l){try{localStorage.setItem(SEC_LOG_KEY,JSON.stringify(l.slice(0,100)))}catch(e){}}
+function addSecLog(type,detail){
+  const list=loadSecLog();
+  const entry={
+    id:uid(),
+    time:new Date().toISOString(),
+    type,
+    detail,
+    ua:(navigator.userAgent||'unknown').slice(0,80)
+  };
+  list.unshift(entry);
+  saveSecLog(list);
+  return entry;
+}
+
+function getDeviceId(){
+  let did='';
+  try{
+    did=localStorage.getItem('baito-dev-id')||'';
+    if(!did){did='dev_'+uid()+'_'+Date.now().toString(36);localStorage.setItem('baito-dev-id',did)}
+  }catch(e){did='dev_temp'}
+  return did;
+}
+function isTrustedDevice(userId){
+  const u=loadUsers()[userId];
+  const devId=getDeviceId();
+  const uList=(u&&u.trustedDevices)||[];
+  const gList=SEC_CFG.trustedDevices||[];
+  return uList.includes(devId)||gList.includes(devId);
+}
+function trustCurrentDevice(userId){
+  const devId=getDeviceId();
+  const users=loadUsers();
+  if(userId&&users[userId]){
+    users[userId].trustedDevices=Array.from(new Set([...(users[userId].trustedDevices||[]),devId]));
+    saveUsers(users);
+  }
+  SEC_CFG.trustedDevices=Array.from(new Set([...(SEC_CFG.trustedDevices||[]),devId]));
+  saveSecCfg(SEC_CFG);
+}
+
+async function sendOwnerNotification(subject,bodyText,userId=''){
+  const users=loadUsers();
+  const uEmail=(userId&&users[userId]&&users[userId].email)||'';
+  const targetEmail=SEC_CFG.notifyEmail||uEmail||'';
+  const entry=addSecLog('NOTIFY',`[${subject}] ${bodyText} (宛先:${targetEmail||'未設定'})`);
+
+  if(SEC_CFG.webhookUrl){
+    try{
+      await fetch(SEC_CFG.webhookUrl,{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({
+          subject,
+          message:bodyText,
+          userId:userId||CURR_USER||'',
+          email:targetEmail,
+          timestamp:entry.time,
+          device:entry.ua
+        })
+      });
+    }catch(_){}
+  }
+
+  if(SEC_CFG.emailjsPublicKey&&SEC_CFG.emailjsServiceId&&SEC_CFG.emailjsTemplateId&&targetEmail){
+    try{
+      await fetch('https://api.emailjs.com/api/v1.0/email/send',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({
+          lib_version:'3.2.0',
+          user_id:SEC_CFG.emailjsPublicKey,
+          service_id:SEC_CFG.emailjsServiceId,
+          template_id:SEC_CFG.emailjsTemplateId,
+          template_params:{
+            to_email:targetEmail,
+            subject,
+            message:bodyText,
+            user_id:userId||CURR_USER||'',
+            time:entry.time
+          }
+        })
+      });
+    }catch(_){}
+  }
+}
+
+function generateOtpCode(){
+  const arr=new Uint32Array(1);
+  if(window.crypto&&crypto.getRandomValues)crypto.getRandomValues(arr);
+  else arr[0]=Math.floor(Math.random()*1000000);
+  return String(arr[0]%1000000).padStart(6,'0');
+}
+
+async function requestEmailOtp(purpose,id,pw,email){
+  const code=generateOtpCode();
+  const expiresAt=Date.now()+10*60*1000;
+  pendingOtp={purpose,id,pw,email,code,expiresAt,tries:0};
+  const msg=`確認コードは「${code}」です（10分間有効・対象ID: ${id}）。心当たりがない場合は不正ログインの可能性があります。`;
+  await sendOwnerNotification('【バイトシフト調整】メール確認コード',msg,id);
+  authInfo=`確認コードを発行しました（10分間有効）。メール送信（EmailJS/Webhook）が未設定の場合は、下の画面表示コードを入力してください。`;
+  authErr='';
+  R();
+}
+
+async function handleIntrusionDetected(reason,targetId=''){
+  const detail=`${reason}（対象ID:${targetId||CURR_USER||'不明'}）`;
+  addSecLog('INTRUSION',detail);
+  await sendOwnerNotification('🚨【警告】不正ログインを検知しました',detail,targetId);
+  if(SEC_CFG.autoWipeOnIntrusion){
+    await destroyAllData('不正ログイン自動検知によるワイプ: '+detail,targetId);
+  }else{
+    authErr='不正ログインの疑いを検知し、本人に通知しました。';
+    R();
+  }
+}
+
+async function destroyAllData(reason='手動実行',targetId=''){
+  const uidToWipe=targetId||CURR_USER||'';
+  addSecLog('WIPE_START',reason);
+  await sendOwnerNotification('💥【重要】データ消去（破壊）を実行しました',reason,uidToWipe);
+
+  if(uidToWipe&&SYNC_CFG.token&&SYNC_CFG.owner&&SYNC_CFG.repo){
+    try{
+      const path=syncFilePath(uidToWipe);
+      const curFile=await ghGetFile(path).catch(()=>null);
+      const garbage=JSON.stringify({wiped:true,at:Date.now(),rnd:uid()+uid()+uid()});
+      await ghPutFile(path,garbage,curFile&&curFile.sha?curFile.sha:null,`security wipe ${uidToWipe}`);
+    }catch(_){}
+  }
+
+  try{
+    const keysToRemove=[];
+    for(let i=0;i<localStorage.length;i++){
+      const k=localStorage.key(i);
+      if(k&&(k.startsWith('baito-')||k===BASE_KEY))keysToRemove.push(k);
+    }
+    const wipePattern='00000000-WIPED-DATA-00000000';
+    keysToRemove.forEach(k=>{
+      try{localStorage.setItem(k,wipePattern)}catch(_){}
+      try{localStorage.removeItem(k)}catch(_){}
+    });
+  }catch(_){}
+
+  CURR_USER=null;
+  KEY=BASE_KEY;
+  pendingOtp=null;
+  UH=[];
+  RH=[];
+  S=def();
+  LAST=JSON.stringify(S);
+  authErr='セキュリティ保護によりデータを消去し、本人に通知しました。';
+  authInfo='';
+  secStatus='データを消去しました';
+  R();
+}
+
+function loadSyncCfg(){
+  const defCfg={owner:'tely0208d-dot',repo:'batik-sifit',branch:'main',token:'',autoPull:true};
+  try{const x=localStorage.getItem(SYNC_CFG_KEY);return Object.assign(defCfg,x?JSON.parse(x):{})}catch(e){return defCfg}
+}
+function saveSyncCfg(cfg){try{localStorage.setItem(SYNC_CFG_KEY,JSON.stringify(cfg))}catch(e){}}
+let SYNC_CFG=loadSyncCfg();
+
+function toB64Utf8(str){
+  const bytes=new TextEncoder().encode(str);
+  let bin='';
+  for(let i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+function fromB64Utf8(b64){
+  const bin=atob(b64.replace(/\n/g,''));
+  const bytes=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+function syncFilePath(userId){
+  const safe=encodeURIComponent(userId.trim().toLowerCase());
+  return `sync-data/${safe}.json`;
+}
+
+async function ghGetFile(path){
+  const cfg=SYNC_CFG;
+  const url=`https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${path}?ref=${encodeURIComponent(cfg.branch||'main')}&t=${Date.now()}`;
+  const res=await fetch(url,{headers:{Authorization:`Bearer ${cfg.token}`,Accept:'application/vnd.github+json'}});
+  if(res.status===404)return null;
+  if(!res.ok)throw new Error(`GitHub読込エラー (${res.status})`);
+  return await res.json();
+}
+
+async function ghPutFile(path,contentStr,sha,message){
+  const cfg=SYNC_CFG;
+  const url=`https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${path}`;
+  const body={message,content:toB64Utf8(contentStr),branch:cfg.branch||'main'};
+  if(sha)body.sha=sha;
+  const res=await fetch(url,{
+    method:'PUT',
+    headers:{Authorization:`Bearer ${cfg.token}`,Accept:'application/vnd.github+json','Content-Type':'application/json'},
+    body:JSON.stringify(body)
+  });
+  if(!res.ok){
+    const errTxt=await res.text().catch(()=>'');
+    throw new Error(`GitHub保存エラー (${res.status}) ${errTxt.slice(0,80)}`);
+  }
+  return await res.json();
+}
+
+function updateSyncFormFromInputs(){
+  const o=$('#scOwner'),r=$('#scRepo'),b=$('#scBranch'),tk=$('#scToken'),ap=$('#scAutoPull');
+  if(o)SYNC_CFG.owner=o.value.trim();
+  if(r)SYNC_CFG.repo=r.value.trim();
+  if(b)SYNC_CFG.branch=(b.value.trim()||'main');
+  if(tk)SYNC_CFG.token=tk.value.trim();
+  if(ap)SYNC_CFG.autoPull=ap.checked;
+  saveSyncCfg(SYNC_CFG);
+}
+
+function saveSyncSettings(){
+  updateSyncFormFromInputs();
+  syncStatus='同期設定をこの端末に保存しました';
+  R();
+}
+
+async function pushCloud(silent=false){
+  if(!CURR_USER)return;
+  updateSyncFormFromInputs();
+  if(!SYNC_CFG.token||!SYNC_CFG.owner||!SYNC_CFG.repo){
+    syncStatus='所有者・リポジトリ・Tokenを入力してください';
+    if(!silent)R();
+    return;
+  }
+  syncBusy=true;
+  if(!silent){syncStatus='クラウドへ保存中…';R()}
+  try{
+    const users=loadUsers();
+    const payload={
+      version:2,
+      userId:CURR_USER,
+      updatedAt:Date.now(),
+      account:users[CURR_USER]||null,
+      data:S
+    };
+    const path=syncFilePath(CURR_USER);
+    let sha=null;
+    try{const curFile=await ghGetFile(path);if(curFile&&curFile.sha)sha=curFile.sha}catch(_){}
+    await ghPutFile(path,JSON.stringify(payload),sha,`sync ${CURR_USER} ${new Date().toISOString()}`);
+    const now=new Date();
+    syncStatus=`クラウドへ保存しました（${P(now.getHours())}:${P(now.getMinutes())}:${P(now.getSeconds())}）`;
+  }catch(e){
+    syncStatus=e.message||'クラウド保存に失敗しました';
+  }finally{
+    syncBusy=false;
+    R();
+  }
+}
+
+async function pullCloud(silent=false){
+  if(!CURR_USER)return;
+  updateSyncFormFromInputs();
+  if(!SYNC_CFG.token||!SYNC_CFG.owner||!SYNC_CFG.repo){
+    if(!silent){syncStatus='所有者・リポジトリ・Tokenを入力してください';R()}
+    return;
+  }
+  syncBusy=true;
+  if(!silent){syncStatus='クラウドから読み込み中…';R()}
+  try{
+    const path=syncFilePath(CURR_USER);
+    const file=await ghGetFile(path);
+    if(!file||!file.content){
+      syncStatus='クラウドにまだ保存データがありません';
+      syncBusy=false;R();return;
+    }
+    const parsed=JSON.parse(fromB64Utf8(file.content));
+    if(parsed.wiped){
+      syncStatus='このアカウントのデータはセキュリティ保護により消去されています';
+      syncBusy=false;R();return;
+    }
+    if(parsed.account&&parsed.account.pwHash){
+      const users=loadUsers();
+      users[CURR_USER]=Object.assign({},users[CURR_USER]||{},parsed.account);
+      saveUsers(users);
+    }
+    if(parsed.data){
+      S=Object.assign(def(),parsed.data);
+      S.sch=S.sch||SD();
+      if(!S.sch.terms)S.sch.terms=[{id:'t0',name:'日程1',start:S.sch.start,end:S.sch.end,week:S.sch.week||{}}];
+      LAST=JSON.stringify(S);
+      UH=[];RH=[];
+      try{localStorage.setItem(KEY,LAST)}catch(_){}
+    }
+    const now=new Date();
+    syncStatus=`クラウドから反映しました（${P(now.getHours())}:${P(now.getMinutes())}:${P(now.getSeconds())}）`;
+  }catch(e){
+    syncStatus=e.message||'クラウド読込に失敗しました';
+  }finally{
+    syncBusy=false;
+    R();
+  }
+}
 
 function loadUsers(){try{const x=localStorage.getItem(USERS_KEY);return x?JSON.parse(x):{}}catch(e){return{}}}
 function saveUsers(u){try{localStorage.setItem(USERS_KEY,JSON.stringify(u))}catch(e){}}
@@ -74,67 +397,296 @@ function migrateLegacyIfNeeded(id){
   }catch(e){}
 }
 
-function enterSession(id){
+async function enterSession(id){
   CURR_USER=id;
   KEY=userKey(id);
   setCurrUserId(id);
   migrateLegacyIfNeeded(id);
-  UH=[];RH=[];LT=0;S=load();LAST=JSON.stringify(S);authErr='';
+  UH=[];RH=[];LT=0;S=load();LAST=JSON.stringify(S);authErr='';authInfo='';pendingOtp=null;
+  trustCurrentDevice(id);
+  addSecLog('LOGIN_OK',`正規ログイン成功（ID:${id}）`);
   R();
+  if(SYNC_CFG.autoPull&&SYNC_CFG.token)pullCloud(true);
 }
 
 function logout(){
+  if(CURR_USER)addSecLog('LOGOUT',`ログアウト（ID:${CURR_USER}）`);
   CURR_USER=null;
   KEY=BASE_KEY;
   setCurrUserId(null);
   authErr='';
+  authInfo='';
+  pendingOtp=null;
+  syncOpen=false;
+  secOpen=false;
   R();
+}
+
+async function completeOtp(ev){
+  ev.preventDefault();
+  if(!pendingOtp)return;
+  if(Date.now()>pendingOtp.expiresAt){
+    pendingOtp=null;
+    authErr='確認コードの有効期限（10分）が切れました。やり直してください。';
+    R();return;
+  }
+  const inp=$('#otpInput');
+  const code=(inp&&inp.value||'').trim();
+  if(code!==pendingOtp.code){
+    pendingOtp.tries=(pendingOtp.tries||0)+1;
+    addSecLog('OTP_FAIL',`確認コード誤入力（${pendingOtp.tries}回目 / 対象:${pendingOtp.id}）`);
+    if(pendingOtp.tries>=3){
+      const tid=pendingOtp.id;
+      pendingOtp=null;
+      await handleIntrusionDetected('確認コードに3回連続で失敗',tid);
+      return;
+    }
+    authErr=`確認コードが違います（残り${3-pendingOtp.tries}回で不正ログイン扱いになります）`;
+    R();return;
+  }
+
+  const {purpose,id,pw,email}=pendingOtp;
+  pendingOtp=null;
+  const users=loadUsers();
+  const digest=await hashPw(id,pw);
+
+  if(purpose==='register'){
+    if(users[id]){authErr='このIDはすでに登録されています';R();return}
+    users[id]={
+      pwHash:digest,
+      email,
+      emailVerified:true,
+      failedAttempts:0,
+      trustedDevices:[getDeviceId()],
+      createdAt:Date.now()
+    };
+    saveUsers(users);
+    if(email&&!SEC_CFG.notifyEmail){SEC_CFG.notifyEmail=email;saveSecCfg(SEC_CFG)}
+    await enterSession(id);
+    if(SYNC_CFG.token)pushCloud(true);
+  }else if(purpose==='new_device'){
+    users[id].failedAttempts=0;
+    users[id].emailVerified=true;
+    saveUsers(users);
+    await enterSession(id);
+  }
 }
 
 async function submitAuth(ev){
   ev.preventDefault();
   authErr='';
-  const idInput=$('#authId'),pwInput=$('#authPw');
+  authInfo='';
+  const idInput=$('#authId'),pwInput=$('#authPw'),emInput=$('#authEmail');
   const id=(idInput&&idInput.value||'').trim();
   const pw=(pwInput&&pwInput.value)||'';
+  const email=(emInput&&emInput.value||'').trim();
+
   if(!id||id.length<2){authErr='IDは2文字以上で入力してください';R();return}
   if(!pw||pw.length<4){authErr='パスワードは4文字以上で入力してください';R();return}
+
   const users=loadUsers();
   const digest=await hashPw(id,pw);
+
   if(authMode==='register'){
     if(users[id]){authErr='このIDはすでに登録されています。ログインしてください';R();return}
-    users[id]={pwHash:digest,createdAt:Date.now()};
-    saveUsers(users);
-    enterSession(id);
-  }else{
-    if(!users[id]){authErr='IDが見つかりません。「新規登録」から作成してください';R();return}
-    if(users[id].pwHash!==digest){authErr='パスワードが正しくありません';R();return}
-    enterSession(id);
+    if(!email||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){
+      authErr='本人通知・確認コード用のメールアドレスを正しく入力してください';R();return;
+    }
+    await requestEmailOtp('register',id,pw,email);
+    return;
   }
+
+  if(!users[id]&&SYNC_CFG.token){
+    try{
+      const path=syncFilePath(id);
+      const file=await ghGetFile(path);
+      if(file&&file.content){
+        const parsed=JSON.parse(fromB64Utf8(file.content));
+        if(parsed.wiped){
+          await handleIntrusionDetected('ワイプ済みアカウントへのログイン試行',id);
+          return;
+        }
+        if(parsed.account&&parsed.account.pwHash){
+          users[id]=parsed.account;
+          saveUsers(users);
+          if(parsed.data){
+            try{localStorage.setItem(userKey(id),JSON.stringify(parsed.data))}catch(_){}
+          }
+        }
+      }
+    }catch(_){}
+  }
+
+  if(!users[id]){
+    addSecLog('UNKNOWN_ID',`未登録IDでのログイン試行（ID:${id}）`);
+    authErr='IDが見つかりません。「新規登録」から作成してください';
+    R();return;
+  }
+
+  if(users[id].pwHash!==digest){
+    users[id].failedAttempts=(users[id].failedAttempts||0)+1;
+    const maxA=+SEC_CFG.maxAttempts||3;
+    saveUsers(users);
+    const left=maxA-users[id].failedAttempts;
+    addSecLog('PW_FAIL',`パスワード誤入力（ID:${id} / ${users[id].failedAttempts}/${maxA}回目）`);
+    await sendOwnerNotification('【注意】ログイン失敗を検知しました',`ID「${id}」へのパスワード誤入力（${users[id].failedAttempts}/${maxA}回目）がありました。`,id);
+    if(users[id].failedAttempts>=maxA){
+      await handleIntrusionDetected(`パスワード連続失敗（${users[id].failedAttempts}回）`,id);
+      return;
+    }
+    authErr=`パスワードが正しくありません（あと${left}回間違えると不正ログインとして保護処理が作動します）`;
+    R();return;
+  }
+
+  users[id].failedAttempts=0;
+  saveUsers(users);
+
+  if(SEC_CFG.requireOtpOnNewDevice&&!isTrustedDevice(id)){
+    await requestEmailOtp('new_device',id,pw,users[id].email||SEC_CFG.notifyEmail||'');
+    return;
+  }
+
+  await enterSession(id);
 }
 
 function authView(){
-  const users=loadUsers(),ids=Object.keys(users);
+  const users=loadUsers(),ids=Object.keys(users),logs=loadSecLog();
   return `<div class=auth-wrap>
-    <h2 style="margin:0 0 6px">バイトシフト調整 ver47</h2>
-    <small>IDとパスワードでアカウントごとのデータを管理します（このブラウザ内に保存）。</small>
-    <div class=tabs style="margin-top:12px">
-      <button type=button class="${authMode==='login'?'on':''}" onclick="authMode='login';authErr='';R()">ログイン</button>
-      <button type=button class="${authMode==='register'?'on':''}" onclick="authMode='register';authErr='';R()">新規登録</button>
+    <h2 style="margin:0 0 6px">バイトシフト調整 ver48</h2>
+    <small>メール確認コード・不正ログイン通知・データ保護（消去）機能付き</small>
+    ${authInfo?`<div class=otp-box>${esc(authInfo)}${pendingOtp?`<div style="margin-top:6px"><b>確認コード（画面表示）：<span style="font-size:18px;letter-spacing:3px;color:var(--ac)">${esc(pendingOtp.code)}</span></b></div>`:''}</div>`:''}
+    ${pendingOtp?`
+      <form onsubmit="completeOtp(event)" class=card style="margin-top:10px;background:var(--bg)">
+        <b>6桁の確認コードを入力</b><br>
+        <small>対象ID: ${esc(pendingOtp.id)}（${pendingOtp.purpose==='register'?'新規登録':'未登録端末の本人確認'}）</small>
+        <div class=f><input id=otpInput inputmode=numeric pattern="[0-9]*" maxlength=6 placeholder="123456" autofocus></div>
+        ${authErr?`<div class=warn style="margin:6px 0">${esc(authErr)}</div>`:''}
+        <button type=submit class=pri>確認コードで認証する</button>
+        <button type=button class=sub style="width:100%;margin-top:6px" onclick="pendingOtp=null;authErr='';authInfo='';R()">キャンセル</button>
+      </form>
+    `:`
+      <div class=tabs style="margin-top:12px">
+        <button type=button class="${authMode==='login'?'on':''}" onclick="authMode='login';authErr='';authInfo='';R()">ログイン</button>
+        <button type=button class="${authMode==='register'?'on':''}" onclick="authMode='register';authErr='';authInfo='';R()">新規登録</button>
+      </div>
+      <form onsubmit="submitAuth(event)">
+        <div class=f><label>ID（ユーザー名）<input id=authId autocomplete=username placeholder="例：taro_shift" autocapitalize=off autocorrect=off></label></div>
+        ${authMode==='register'?`<div class=f><label>通知・確認コード用メールアドレス<input type=email id=authEmail autocomplete=email placeholder="you@example.com"></label></div>`:''}
+        <div class=f><label>パスワード（4文字以上）<input type=password id=authPw autocomplete="${authMode==='login'?'current-password':'new-password'}" placeholder="••••"></label></div>
+        ${authErr?`<div class=warn style="margin:6px 0">${esc(authErr)}</div>`:''}
+        <button type=submit class=pri>${authMode==='login'?'ログインする':'確認コードを送って登録'}</button>
+      </form>
+    `}
+    <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--bd)">
+      <button type=button class=sub style="width:100%" onclick="secOpen=!secOpen;R()">🛡️ セキュリティ・通知・データ保護設定</button>
+      ${secOpen?secSettingsBox():''}
     </div>
-    <form onsubmit="submitAuth(event)">
-      <div class=f><label>ID（ユーザー名）<input id=authId autocomplete=username placeholder="例：taro_shift" autocapitalize=off autocorrect=off></label></div>
-      <div class=f><label>パスワード（4文字以上）<input type=password id=authPw autocomplete="${authMode==='login'?'current-password':'new-password'}" placeholder="••••"></label></div>
-      ${authErr?`<div class=warn style="margin:6px 0">${esc(authErr)}</div>`:''}
-      <button type=submit class=pri>${authMode==='login'?'ログインする':'アカウントを作成する'}</button>
-    </form>
-    ${ids.length?`<div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--bd)"><small>登録済みID：${ids.map(x=>esc(x)).join('、 ')}</small></div>`:''}
+    <div style="margin-top:8px">
+      <button type=button class=sub style="width:100%" onclick="syncOpen=!syncOpen;R()">☁️ クラウド同期設定（Mac / iPhone 共有）</button>
+      ${syncOpen?syncSettingsBox():''}
+    </div>
+    ${logs.length?`<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--bd)"><b>直近のセキュリティログ</b>${logs.slice(0,4).map(l=>`<div style="font-size:11px;color:var(--mu);margin-top:4px">[${esc(l.type)}] ${esc(l.detail)} <small>(${esc(l.time.slice(0,19).replace('T',' '))})</small></div>`).join('')}</div>`:''}
+    ${ids.length?`<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--bd)"><small>この端末の登録済みID：${ids.map(x=>esc(x)).join('、 ')}</small></div>`:''}
+  </div>`;
+}
+
+function updateSecFormFromInputs(){
+  const ne=$('#secNotifyEmail'),wh=$('#secWebhook'),ep=$('#secEjsPub'),es=$('#secEjsSrv'),et=$('#secEjsTpl'),ma=$('#secMaxAtt'),aw=$('#secAutoWipe'),rd=$('#secReqDev');
+  if(ne)SEC_CFG.notifyEmail=ne.value.trim();
+  if(wh)SEC_CFG.webhookUrl=wh.value.trim();
+  if(ep)SEC_CFG.emailjsPublicKey=ep.value.trim();
+  if(es)SEC_CFG.emailjsServiceId=es.value.trim();
+  if(et)SEC_CFG.emailjsTemplateId=et.value.trim();
+  if(ma)SEC_CFG.maxAttempts=Math.max(1,Math.min(10,+ma.value||3));
+  if(aw)SEC_CFG.autoWipeOnIntrusion=aw.checked;
+  if(rd)SEC_CFG.requireOtpOnNewDevice=rd.checked;
+  saveSecCfg(SEC_CFG);
+}
+
+function saveSecSettings(){
+  updateSecFormFromInputs();
+  secStatus='セキュリティ設定を保存しました';
+  R();
+}
+
+async function testNotifyNow(){
+  updateSecFormFromInputs();
+  await sendOwnerNotification('【テスト通知】セキュリティ通知の確認','本人通知テストを実行しました。',CURR_USER||'');
+  secStatus='通知テストを実行しました（ログ・Webhook・EmailJSを確認してください）';
+  R();
+}
+
+let wipeArm=false;
+async function triggerManualWipe(){
+  if(!wipeArm){wipeArm=true;secStatus='もう一度押すと全データを完全に消去して本人に通知します';R();return}
+  wipeArm=false;
+  await destroyAllData('ユーザーによる緊急データ破壊実行',CURR_USER||'');
+}
+
+function secSettingsBox(){
+  const logs=loadSecLog();
+  return `<div class=card style="margin-top:8px;background:var(--bg)">
+    <b>🛡️ 不正ログイン検知・通知・データ破壊設定</b><br>
+    <small>不正ログインや連続失敗を検知した際、本人へ通知し、設定に応じてデータを消去します。</small>
+    <div class=f><label>本人通知メールアドレス<input id=secNotifyEmail type=email value="${esc(SEC_CFG.notifyEmail)}" placeholder="owner@example.com"></label></div>
+    <div class=f><label>通知Webhook URL（Discord/Slack/GAS等・任意）<input id=secWebhook value="${esc(SEC_CFG.webhookUrl)}" placeholder="https://..."></label></div>
+    <div class=f>
+      <label>EmailJS Public Key（任意）<input id=secEjsPub value="${esc(SEC_CFG.emailjsPublicKey)}" placeholder="pub_..."></label>
+      <label>Service ID<input id=secEjsSrv value="${esc(SEC_CFG.emailjsServiceId)}" placeholder="service_..."></label>
+      <label>Template ID<input id=secEjsTpl value="${esc(SEC_CFG.emailjsTemplateId)}" placeholder="template_..."></label>
+    </div>
+    <div class=f><label>不正検知までの失敗回数<input id=secMaxAtt type=number min=1 max=10 value=${+SEC_CFG.maxAttempts||3}></label></div>
+    <label style="display:flex;gap:6px;align-items:center;font-size:13px;margin:6px 0"><input id=secReqDev type=checkbox ${SEC_CFG.requireOtpOnNewDevice?'checked':''}> 未登録の端末・ブラウザからのログイン時に確認コードを要求する</label>
+    <label style="display:flex;gap:6px;align-items:center;font-size:13px;margin:6px 0"><input id=secAutoWipe type=checkbox ${SEC_CFG.autoWipeOnIntrusion?'checked':''}> 不正ログイン検知時に自動でデータを消去（破壊）する</label>
+    <div class=f>
+      <button type=button class=sub onclick="saveSecSettings()">設定を保存</button>
+      <button type=button class=sub onclick="testNotifyNow()">🔔 通知テスト</button>
+    </div>
+    <div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--bd)">
+      <div class=warn><b>危険操作：データ破壊（完全消去）</b></div>
+      <small>この端末とクラウド上のシフト・アカウントデータを上書き消去し、本人へ通知します（復元不可）。</small><br>
+      <button type=button class="sub danger" style="margin-top:6px" onclick="triggerManualWipe()">${wipeArm?'⚠️ 本当に全データを消去する':'💥 緊急データ破壊を実行'}</button>
+    </div>
+    ${secStatus?`<div style="margin-top:6px"><small>${esc(secStatus)}</small></div>`:''}
+    ${logs.length?`<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--bd)"><b>セキュリティログ（最新10件）</b>${logs.slice(0,10).map(l=>`<div style="font-size:11px;margin-top:4px;border-bottom:1px solid var(--bd);padding-bottom:3px"><b>[${esc(l.type)}]</b> ${esc(l.detail)}<br><small>${esc(l.time.slice(0,19).replace('T',' '))} / ${esc(l.ua)}</small></div>`).join('')}</div>`:''}
+  </div>`;
+}
+
+function syncSettingsBox(){
+  return `<div class=card style="margin-top:8px;background:var(--bg)">
+    <b>GitHub クラウド同期設定</b><br>
+    <small>自分のGitHubリポジトリにIDごとのデータを保存して別端末と同期します（Contents: Read and write のFine-grained tokenが必要）。</small>
+    <div class=f><label>所有者<input id=scOwner value="${esc(SYNC_CFG.owner)}" placeholder="tely0208d-dot" autocapitalize=off></label><label>リポジトリ<input id=scRepo value="${esc(SYNC_CFG.repo)}" placeholder="batik-sifit" autocapitalize=off></label></div>
+    <div class=f><label>ブランチ<input id=scBranch value="${esc(SYNC_CFG.branch)}" placeholder="main" autocapitalize=off></label></div>
+    <div class=f><label>GitHub Token<input type=password id=scToken value="${esc(SYNC_CFG.token)}" placeholder="github_pat_..." autocomplete=off></label></div>
+    <label style="display:flex;gap:6px;align-items:center;font-size:13px;margin:6px 0"><input type=checkbox id=scAutoPull ${SYNC_CFG.autoPull?'checked':''}> ログイン時に自動でクラウドから読み込む</label>
+    <div class=f>
+      <button type=button class=sub ${syncBusy?'disabled':''} onclick="saveSyncSettings()">設定を保存</button>
+      ${CURR_USER?`<button type=button class=sub ${syncBusy?'disabled':''} onclick="pushCloud()">☁️ 今すぐクラウドへ保存</button><button type=button class=sub ${syncBusy?'disabled':''} onclick="pullCloud()">☁️ クラウドから読み込み</button>`:''}
+    </div>
+    ${syncStatus?`<div style="margin-top:6px"><small>${esc(syncStatus)}</small></div>`:''}
   </div>`;
 }
 
 function authHeader(){
   if(!CURR_USER)return'';
-  return `<div class="auth-bar noprint"><span>👤 ログイン中：<b>${esc(CURR_USER)}</b></span><button type=button class=sub style="padding:4px 10px;font-size:12px" onclick="logout()">ログアウト</button></div>`;
+  const logs=loadSecLog();
+  const hasIntrusion=logs.some(l=>l.type==='INTRUSION'||l.type==='WIPE_START');
+  return `
+    ${hasIntrusion?`<div class="sec-alert noprint">⚠️ 過去に不正ログイン検知またはデータ消去イベントが記録されています。「セキュリティ」からログを確認してください。</div>`:''}
+    <div class="auth-bar noprint">
+      <span>👤 <b>${esc(CURR_USER)}</b></span>
+      <span style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type=button class=sub ${syncBusy?'disabled':''} style="padding:4px 9px;font-size:12px" onclick="pushCloud()">☁️ 保存</button>
+        <button type=button class=sub ${syncBusy?'disabled':''} style="padding:4px 9px;font-size:12px" onclick="pullCloud()">☁️ 読込</button>
+        <button type=button class=sub style="padding:4px 9px;font-size:12px" onclick="secOpen=!secOpen;syncOpen=false;R()">🛡️ セキュリティ</button>
+        <button type=button class=sub style="padding:4px 9px;font-size:12px" onclick="syncOpen=!syncOpen;secOpen=false;R()">同期設定</button>
+        <button type=button class=sub style="padding:4px 9px;font-size:12px" onclick="logout()">ログアウト</button>
+      </span>
+      ${syncStatus?`<div style="width:100%"><small>${esc(syncStatus)}</small></div>`:''}
+      ${secOpen?`<div style="width:100%">${secSettingsBox()}</div>`:''}
+      ${syncOpen?`<div style="width:100%">${syncSettingsBox()}</div>`:''}
+    </div>`;
 }
 
 const def=()=>({jobs:[
@@ -160,14 +712,12 @@ function sText(k){const s=S.sch;if(k in s.ov)return s.ov[k];const ts=(s.terms||[
 const sFmt=it=>it.map(i=>i.st==='x'?i.p+'休':i.st==='o'?'('+i.p+')':i.p).join('');
 function schTxt(k){const t=sText(k)||'',it=parseS(t),rest=t.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)).replace(/（/g,'(').replace(/）/g,')').replace(/\(\d\)|\d(休講|休)?/g,' ').replace(/\s+/g,' ').trim();return [it.length?sFmt(it):'',rest].filter(Boolean).join(' ')}
 function schChip(k){const s=schTxt(k);return s?`<span class=chip style="background:#868e96">学${esc(s)}</span>`:''}
-function schChipOld(k){const it=parseS(sText(k));return it.length?`<span class=chip style="background:#868e96">学${sFmt(it)}</span>`:''}
 function sbusy(x){return parseS(sText(x.date)).some(i=>{if(i.st!=='n')return false;const t=S.sch.times[i.p-1];return x.s<t[1]+30&&t[0]<x.e+30})}
 function schBox(){const t=sText(sel),has=sel in S.sch.ov;return `<div class=card style="padding:10px"><b>学校</b> <small>${has?'（この日だけ変更中）':''}</small><div class=f><input id=sc value="${esc(t)}" placeholder="例 12345 / 2休講3 / (2)"></div><div class=f><button class=sub onclick="saveSc()">この日だけ保存</button><button class=sub onclick="noSc()">この日は授業なし</button>${has?'<button class=sub onclick="rstSc()">通常に戻す</button>':''}</div></div>`}
 function saveSc(){S.sch.ov[sel]=$('#sc').value.trim();lg(`時間割を変更 ${+sel.slice(5,7)}/${+sel.slice(8)}：${S.sch.ov[sel]||'なし'}`);save();R()}
 function noSc(){S.sch.ov[sel]='';lg(`授業なしに変更 ${+sel.slice(5,7)}/${+sel.slice(8)}`);save();R()}
 function rstSc(){delete S.sch.ov[sel];lg(`時間割を通常に戻した ${+sel.slice(5,7)}/${+sel.slice(8)}`);save();R()}
 function tt(i,k,v){const m=un(v);if(isNaN(m))return;S.sch.times[i][k]=m;save()}
-function sch(){const s=S.sch;return `<div class=card><b>学期の期間</b><div class=f><label>開始<input type=date value="${s.start}" oninput="S.sch.start=this.value;save()"></label><label>終了<input type=date value="${s.end}" oninput="S.sch.end=this.value;save()"></label></div></div><div class=card><b>曜日ごとの授業</b><br><small>書き方：12345＝1〜5限／23＝2〜3限／2休講3＝2限が休講／(2)＝授業はあるが行かなくてOK</small>`+[1,2,3,4,5,6].map(d=>`<div class=f><label>${WD[d]}曜<input value="${esc(s.week[d]||'')}" placeholder="例 12345" oninput="S.sch.week[${d}]=this.value;save()"></label></div>`).join('')+`<small>祝日・振替休日などその日だけ授業がない時は、カレンダーの日付をタップ →「この日は授業なし」</small></div><div class=card><b>時限の時間</b>`+s.times.map((t,i)=>`<div class=f><label>${i+1}限 開始<input type=time value="${tm(t[0])}" oninput="tt(${i},0,this.value)"></label><label>終了<input type=time value="${tm(t[1])}" oninput="tt(${i},1,this.value)"></label></div>`).join('')+`</div>`}
 function conf(){const r={},a=S.shifts.map(x=>({x,a:di(x.date)*1440+x.s,b:di(x.date)*1440+x.e})).sort((p,q)=>p.a-q.a);
 for(let i=0;i<a.length;i++)for(let k=i+1;k<a.length&&a[k].a<a[i].b+360;k++){r[a[i].x.id]=r[a[k].x.id]=a[k].a<a[i].b?'時間が重複':'間隔が6時間未満'}return r}
 function monthData(){const pre=cur.getFullYear()+'-'+P(cur.getMonth()+1),t={};S.jobs.forEach(j=>t[j.id]={c:0,h:0,p:0,tp:0});
@@ -177,7 +727,7 @@ function cal(){const y=cur.getFullYear(),m=cur.getMonth(),first=new Date(y,m,1).
 let h=`${stBanner()}<h2 class=pn style="margin:0 0 8px">${y}年${m+1}月 シフト表 <small style="font-weight:400">${asof()}</small></h2>`+nav()+'<div class=grid>'+WD.map(w=>`<i class=wd>${w}</i>`).join('');
 for(let i=0;i<first;i++)h+='<u></u>';
 for(let d=1;d<=n;d++){const k=ds(y,m,d);h+=`<div class="day${ovl(k)?' ol':''}" onclick="openDay('${k}')"><span class=dn>${d}</span>`+schChip(k)+evChips(k)+S.shifts.filter(x=>x.date===k&&fOk(x)).sort((a,b)=>a.s-b.s).map(x=>{const j=J(x.job)||{color:'#999'};return `<span class=chip style="background:${j.color}${x.tmp?';opacity:.6;outline:1px dashed #fff':''}${DM.has(x.id)?';opacity:.5;text-decoration:line-through;text-decoration-thickness:2px':''}">${x.tmp?'仮 ':''}${j.name?`<span class=cn>${esc(xlName(j))}</span>`:''}${x.n?x.n+'コマ':hr(x.s)+'-'+hr(x.e)}</span>`}).join('')+'</div>'}
-const t=monthData(),tp=Object.values(t).reduce((a,b)=>a+b.p,0),th=Object.values(t).reduce((a,b)=>a+b.h,0),nc=Object.keys(cf).length,tt=Object.values(t).reduce((a,b)=>a+b.tp,0);
+const t=monthData(),tp=Object.values(t).reduce((a,b)=>a+b.p,0),th=Object.values(t).reduce((a,b)=>a+b.h,0),tt=Object.values(t).reduce((a,b)=>a+b.tp,0);
 return h+`</div>${legend()}${dsec('st','🖨 印刷の表示・ファイル保存',stBox())}${dsec('tmp','仮のシフトの設定',tmpBox())}${dsec('memo','📝 メモ',memoBox2())}<div class=sum>${tt?'仮を含む合計':'今月の見込み'} <b>${yen(tp)}</b>${tt?`<br>確定分 <b>${yen(tp-tt)}</b> ＋ 仮 <b>${yen(tt)}</b>`:''}（${th.toFixed(1)}時間）${S.jobs.filter(j=>!FJ.size||FJ.has(j.id)).map(j=>t[j.id]&&t[j.id].c?`<br><span style="color:${j.color}">●</span> ${esc(xlName(j))}　${t[j.id].c}回 ${t[j.id].h.toFixed(1)}h <b>${yen(t[j.id].p)}</b>${t[j.id].tp?'（うち仮 '+yen(t[j.id].tp)+'）':''}`:'').join('')}<br>${goalBox(tp)}<small>日付をタップしてシフト追加。</small><br><button class="sub noprint" onclick="impOpen()" style="margin-top:6px">📋 貼り付けで一括入力</button> <button class="sub noprint" onclick="dlOpen()" style="margin-top:6px">🗑 まとめて消す</button> <button class="sub noprint" onclick="pr()" style="margin-top:6px">🖨 印刷 / PDFにする</button><br><small>開かない時はブラウザの共有メニューから「プリント」を選んでください。</small></div>`}
 function legend(){const pre=cur.getFullYear()+'-'+P(cur.getMonth()+1),xs=S.shifts.filter(x=>x.date.startsWith(pre)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.s-b.s),dt=c=>`<span class=dot style="background:${c};display:inline-block;vertical-align:middle"></span>`;
 return `<div class=lg>${S.jobs.filter(j=>S.shifts.some(x=>x.job===j.id&&x.date.startsWith(pre))&&(!FJ.size||FJ.has(j.id))).map(j=>`<span>${dt(j.color)} ${esc(xlName(j))}</span>`).join('')}<span>${dt('#868e96')} 学校</span><span style="color:var(--bad)">▢ 太い赤枠＝バイトの時間が重なる日</span></div>`+(xs.length?`<div class=po>`+xs.map(x=>{const j=J(x.job)||{name:'?'},d=new Date(x.date.replace(/-/g,'/'));return `<div class=pl>${+x.date.slice(8)}日(${WD[d.getDay()]}) ${esc(xlName(j))} ${ft(x.s)}〜${ft(x.e)}${x.n?'（'+x.n+'コマ）':''}</div>`}).join('')+'</div>':'')}
@@ -241,8 +791,6 @@ S.jobs.forEach(q=>{const xs=S.shifts.filter(x=>x.job===q.id&&x.date.startsWith(p
 L.forEach((l,i)=>setTimeout(()=>{TB.push(l);R();if(i===L.length-1){const t=$('#tin');if(t)t.focus()}},400*(i+1)))}
 function termPanel(){return `<div class="logp noprint"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b>&gt;_ ターミナル</b><small>help で一覧</small></div><div id=tout style="max-height:240px;overflow:auto;font-size:12.5px;white-space:pre-wrap;word-break:break-all">${TB.map(esc).join('\n')}</div><div style="display:flex;gap:6px;margin-top:6px;align-items:center"><span class=c>${esc(tprompt())}</span><input id=tin onkeydown="if(event.key==='Enter')runCmd(this.value)" autocapitalize=off autocorrect=off spellcheck=false style="background:#0d1117;color:#e6edf3;border-color:#30363d;font:16px ui-monospace,Menlo,monospace;padding:6px"></div></div>`}
 function lg(m){S.log=S.log||[];const n=new Date();S.log.unshift({t:`${n.getMonth()+1}/${n.getDate()} ${P(n.getHours())}:${P(n.getMinutes())}`,m});if(S.log.length>200)S.log.length=200}
-function clrLog(){S.log=[];save();R()}
-function logPanel(){const L=S.log||[];return `<div class="logp noprint"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b>&gt;_ ターミナル風ログ</b>${L.length?'<button class=sub onclick="clrLog()" style="padding:3px 8px;font-size:12px">消去</button>':''}</div>${L.length?L.map(l=>`<div class=lgr><small>${l.t}</small><br>${cmdLine(l.m)}</div>`).join(''):'<small>$ _</small>'}</div>`}
 let sampleFn=null;
 try{if(window.claude&&claude.use)claude.use('sample').then(f=>{sampleFn=f;if(imp)R()}).catch(()=>{})}catch(e){}
 async function phRead(inp){const f=inp.files&&inp.files[0];if(!f)return;
@@ -270,8 +818,10 @@ if(S.shifts.some(o=>o.date===date&&o.job===j.id&&o.s===x.s&&o.e===x.e)){dup++;re
 lg('写真から取り込み '+xlName(j)+' '+add+'件'+(dup?'（重複'+dup+'件はスキップ）':''));if(add)cur=new Date(imp.y,p.items.find(i=>i.ok).m-1,1);imp=null;save();V='cal';R()}
 const asof=()=>{const n=new Date();return '（'+(n.getMonth()+1)+'月'+n.getDate()+'日時点）'};
 function ovl(k){const xs=S.shifts.filter(x=>x.date===k);return xs.some((a,i)=>xs.some((b,j)=>j>i&&a.job!==b.job&&a.s<b.e&&b.s<a.e))}
-function setMemo(v){S.memo=S.memo||{};S.memo[cur.getFullYear()+'-'+P(cur.getMonth()+1)]=v;const e=document.querySelector('.mp div');if(e)e.textContent=v;const q=document.querySelector('.pmt');if(q)q.textContent=v;save()}
-function memoBox(){S.memo=S.memo||{};const t=S.memo[cur.getFullYear()+'-'+P(cur.getMonth()+1)]||'';return `<div class=noprint style="margin-top:10px"><b>📝 メモ（この月の印刷に入ります）</b><textarea rows=3 placeholder="例：テスト期間は18時以降のみ" oninput="setMemo(this.value)" style="width:100%;padding:8px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--tx);font-size:16px;margin-top:4px">${esc(t)}</textarea></div><div class=mp><b>メモ</b><div style="white-space:pre-wrap">${esc(t)}</div></div>`}
+function setMemoH(){const ed=$('#memoEd');if(!ed)return;const h=san(ed.innerHTML);S.memoH=S.memoH||{};S.memoH[gk()]=h;const q=document.querySelector('.pmt');if(q)q.innerHTML=h;save()}
+function mfmt(c,v){const ed=$('#memoEd');if(!ed)return;ed.focus();try{document.execCommand('styleWithCSS',false,false)}catch(e){}if(c==='hilite'){if(!document.execCommand('hiliteColor',false,v))document.execCommand('backColor',false,v)}else document.execCommand(c,false,v||null);setMemoH()}
+function memoBox2(){const k=gk(),btn=(t,f,s)=>`<button class=sub onpointerdown="event.preventDefault()" onclick="${f}" style="padding:5px 9px;${s||''}">${t}</button>`;
+return `<div class=noprint style="margin-top:10px"><b>📝 メモ（この月の印刷に入ります）</b><div class=f style="gap:4px;margin:6px 0">`+btn('B',"mfmt('bold')",'font-weight:700')+btn('U',"mfmt('underline')",'text-decoration:underline')+btn('I',"mfmt('italic')",'font-style:italic')+btn('S',"mfmt('strikeThrough')",'text-decoration:line-through')+btn('●',"mfmt('foreColor','#d9230f')",'color:#d9230f')+btn('●',"mfmt('foreColor','#1f5fd6')",'color:#1f5fd6')+btn('●',"mfmt('foreColor','#2b8a3e')",'color:#2b8a3e')+btn('蛍光',"mfmt('hilite','#fff176')",'background:#fff176;color:#000')+btn('大',"mfmt('fontSize','5')")+btn('小',"mfmt('fontSize','2')")+btn('・リスト',"mfmt('insertUnorderedList')")+btn('✕書式',"mfmt('removeFormat')")+`</div><div id=memoEd contenteditable=true oninput="setMemoH()" onpaste="event.preventDefault();document.execCommand('insertText',false,(event.clipboardData||window.clipboardData).getData('text'))" style="min-height:70px;padding:8px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--tx);font-size:16px;line-height:1.5;outline:none">${memoHtml(k)}</div><small>文字を選んでからボタンを押すと、そこだけ変わります。</small></div>`}
 const stKey=()=>cur.getFullYear()+'-'+P(cur.getMonth()+1);
 function stGet(){return (S.stat||{})[stKey()]||'draft'}
 function setSt(v){S.stat=S.stat||{};S.stat[stKey()]=v;lg('印刷の表示を'+STL[v]+'に変更');save();R();if(v==='fixed'&&S.autoSave!==false)saveFile()}
@@ -280,7 +830,7 @@ function stBox(){const s=stGet(),on='background:var(--ac);color:#fff;border-colo
 function fitp(){document.documentElement.classList.toggle('fitp',window.innerWidth<760)}
 function pr(){document.documentElement.classList.remove('pyr');document.documentElement.classList.remove('pms');fitp();window.print()}
 fitp();addEventListener('resize',fitp);addEventListener('beforeprint',fitp);
-function printSheet(){const y=cur.getFullYear(),m=cur.getMonth(),n=new Date(y,m+1,0).getDate(),f0=new Date(y,m,1).getDay(),rows=Math.ceil((f0+n)/7),pre=y+'-'+P(m+1),t=monthData(),fx=stGet()==='fixed';let tp=0,th=0,tt=0;Object.values(t).forEach(v=>{tp+=v.p;th+=v.h;tt+=v.tp});
+function printSheet(){const y=cur.getFullYear(),m=cur.getMonth(),n=new Date(y,m+1,0).getDate(),f0=new Date(y,m,1).getDay(),rows=Math.ceil((f0+n)/7),pre=y+'-'+P(m+1),t=monthData();let tp=0,th=0,tt=0;Object.values(t).forEach(v=>{tp+=v.p;th+=v.h;tt+=v.tp});
 let g=WD.map(w=>`<div class=pw>${w}</div>`).join('');for(let i=0;i<f0;i++)g+='<div class=pc></div>';
 for(let d=1;d<=n;d++){const k=ds(y,m,d),sc=schTxt(k),dw=new Date(y,m,d).getDay(),xs=S.shifts.filter(x=>x.date===k).sort((a,b)=>a.s-b.s);
 g+=`<div class="pc${ovl(k)?' po2':''}"><b class="pd${dw===0?' su':dw===6?' sa':''}">${d}</b>`+xs.map(x=>{const j=J(x.job)||{color:'#999'};return `<div class=pk style="border-left:3px ${x.tmp?'dotted':'solid'} ${j.color}"><b>${j.name?esc(xlName(j)):'?'}</b><br>${x.tmp?'(仮) ':''}${x.n?tm(x.s)+' '+x.n+'コマ':tm(x.s)+'-'+tm(x.e)}</div>`}).join('')+(sc.length?`<div class=pk style="border-left:3px solid #868e96">学校 ${esc(sc)}</div>`:'')+evPk(k)+'</div>'}
@@ -304,10 +854,6 @@ function san(h){const d=document.createElement('div');d.innerHTML=h;const OK={B:
 [...c.attributes].forEach(a=>{const k=a.name;if(k==='color'&&c.tagName==='FONT'&&/^#?[\w(),.% ]+$/.test(a.value))return;if(k==='size'&&c.tagName==='FONT'&&/^[1-7]$/.test(a.value))return;
 if(k==='style'){const ok=a.value.split(';').map(s=>s.trim()).filter(s=>/^(color|background-color|font-weight|font-style|text-decoration(-line)?|font-size)\s*:\s*[#\w(),.% -]+$/.test(s));if(ok.length)c.setAttribute('style',ok.join(';'));else c.removeAttribute('style');return}c.removeAttribute(k)});w(c)})})(d);return d.innerHTML}
 function memoHtml(k){return S.memoH&&S.memoH[k]!=null?san(S.memoH[k]):esc((S.memo||{})[k]||'').replace(/\n/g,'<br>')}
-function setMemoH(){const ed=$('#memoEd');if(!ed)return;const h=san(ed.innerHTML);S.memoH=S.memoH||{};S.memoH[gk()]=h;const q=document.querySelector('.pmt');if(q)q.innerHTML=h;save()}
-function mfmt(c,v){const ed=$('#memoEd');if(!ed)return;ed.focus();try{document.execCommand('styleWithCSS',false,false)}catch(e){}if(c==='hilite'){if(!document.execCommand('hiliteColor',false,v))document.execCommand('backColor',false,v)}else document.execCommand(c,false,v||null);setMemoH()}
-function memoBox2(){const k=gk(),btn=(t,f,s)=>`<button class=sub onpointerdown="event.preventDefault()" onclick="${f}" style="padding:5px 9px;${s||''}">${t}</button>`;
-return `<div class=noprint style="margin-top:10px"><b>📝 メモ（この月の印刷に入ります）</b><div class=f style="gap:4px;margin:6px 0">`+btn('B',"mfmt('bold')",'font-weight:700')+btn('U',"mfmt('underline')",'text-decoration:underline')+btn('I',"mfmt('italic')",'font-style:italic')+btn('S',"mfmt('strikeThrough')",'text-decoration:line-through')+btn('●',"mfmt('foreColor','#d9230f')",'color:#d9230f')+btn('●',"mfmt('foreColor','#1f5fd6')",'color:#1f5fd6')+btn('●',"mfmt('foreColor','#2b8a3e')",'color:#2b8a3e')+btn('蛍光',"mfmt('hilite','#fff176')",'background:#fff176;color:#000')+btn('大',"mfmt('fontSize','5')")+btn('小',"mfmt('fontSize','2')")+btn('・リスト',"mfmt('insertUnorderedList')")+btn('✕書式',"mfmt('removeFormat')")+`</div><div id=memoEd contenteditable=true oninput="setMemoH()" onpaste="event.preventDefault();document.execCommand('insertText',false,(event.clipboardData||window.clipboardData).getData('text'))" style="min-height:70px;padding:8px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--tx);font-size:16px;line-height:1.5;outline:none">${memoHtml(k)}</div><small>文字を選んでからボタンを押すと、そこだけ変わります。</small></div>`}
 const STL={draft:'未確定',semi:'仮確定',fixed:'確定'};
 const docTitle=()=>cur.getFullYear()+'年'+(cur.getMonth()+1)+'月_'+STL[stGet()];
 function yearFull(y){const t={},td=tdy();S.jobs.forEach(j=>t[j.id]=Array.from({length:12},()=>({p:0,h:0,c:0,tp:0,dn:0})));S.shifts.forEach(x=>{if(+x.date.slice(0,4)!==y||!t[x.job])return;const c=calc(x),o=t[x.job][+x.date.slice(5,7)-1];o.p+=c.p;o.h+=c.h;o.c++;if(x.tmp)o.tp+=c.p;if(x.date<=td)o.dn+=c.p});return t}
@@ -321,16 +867,12 @@ const aT=ma.reduce((s,v)=>s+(v||0),0),aE=mp.reduce((s,v,i)=>s+(ma[i]!=null?v:0),
 return `<div class="ps yr"><div class=pt><span class=pmo>${y}年</span><small>収入決算　${asof()}</small></div><div class=yk><div>年間合計（見込み）<br><b>${yen(tot)}</b>${tp?`<br><small>うち仮 ${yen(tp)}</small>`:''}</div><div>今日までの合計<br><b>${yen(dn)}</b></div><div>月平均（収入のある月）<br><b>${yen(avg)}</b></div><div>最高の月<br><b>${tot?(bi+1)+'月 '+yen(mp[bi]):'—'}</b></div></div><div class=yk><div>総労働時間<br><b>${hrs.toFixed(1)}h</b></div><div>シフト回数<br><b>${cnt}回</b></div><div>1回あたり平均<br><b>${cnt?yen(tot/cnt):'—'}</b></div><div>時給換算<br><b>${hrs?yen(tot/hrs):'—'}</b></div></div><div class=yk><div style="flex:3">限度 ${yen(lim)}　${tot>lim?'超過':'残り'} <b>${yen(Math.abs(lim-tot))}</b>（${Math.round(tot/lim*100)}%）<div class=ybar><i style="width:${Math.min(100,tot/lim*100)}%"></i></div></div>${hasA?`<div style="flex:2">実際の入金 <b>${yen(aT)}</b><br><small>見込みとの差 ${aT-aE>0?'+':''}${yen(aT-aE)}</small></div>`:''}</div><table class=yt><tr><th>月</th>${jobs.map(j=>`<th>${esc(xlName(j))}</th>`).join('')}<th>合計</th><th>時間</th><th>回数</th>${hasA?'<th>実際入金</th><th>差額</th>':''}</tr>${rows}<tr><th>合計</th>${jobs.map(j=>`<th style="text-align:right">${num(jt(j))}</th>`).join('')}<th style="text-align:right">${num(tot)}</th><th style="text-align:right">${hrs.toFixed(1)}</th><th style="text-align:right">${cnt}</th>${hasA?`<th style="text-align:right">${num(aT)}</th><th style="text-align:right">${num(aT-aE)}</th>`:''}</tr><tr><td>割合</td>${jobs.map(j=>`<td>${tot?Math.round(jt(j)/tot*100):0}%</td>`).join('')}<td>100%</td><td></td><td></td>${hasA?'<td></td><td></td>':''}</tr></table><div style="font-size:9px">※金額は時給・交通費・深夜割増・休憩を反映した見込みです（今日以降の予定と仮のシフトを含みます）。</div></div>`}
 function setTmpOn(v){S.tmpOn=v;lg('仮の概算 '+(v?'オン':'オフ'));save();R()}
 function setTmpAmt(v){S.tmpAmt=Math.max(0,+v||9500);lg('仮の概算額 '+yen(S.tmpAmt));save();R()}
-function shiftList(){const pre=gk();if(!S.shifts.some(x=>x.date.startsWith(pre)))return'';const xs=S.shifts.filter(x=>x.date.startsWith(pre)&&(!S.onlyTmp||x.tmp)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.s-b.s);
-return `<div class=noprint style="margin-top:10px"><b>シフト一覧（チェック＝仮）</b><label style="float:right;font-size:12px"><input type=checkbox style="width:auto" ${S.onlyTmp?'checked':''} onchange="S.onlyTmp=this.checked;save();R()"> 仮だけ表示</label><div style="margin-top:6px">`+(xs.length?xs.map(x=>{const j=J(x.job)||{name:'?',color:'#999'},c=calc(x),d=new Date(x.date.replace(/-/g,'/'));return `<div class=row style="${x.tmp?'background:rgba(255,200,0,.14)':''}"><span class=dot style="background:${j.color}"></span><span><b>${+x.date.slice(8)}日(${WD[d.getDay()]})</b> ${esc(xlName(j))}<br><small>${x.n?tm(x.s)+' '+x.n+'コマ':ft(x.s)+'〜'+ft(x.e)} ・ ${yen(c.p)}</small></span><label style="font-size:13px;white-space:nowrap"><input type=checkbox style="width:auto" ${x.tmp?'checked':''} onchange="setTmp('${x.id}',this.checked)"> 仮</label></div>`}).join(''):'<small>仮のシフトはありません</small>')+'</div></div>'}
 let DLN=null,CSVBOX='';
 try{if(window.claude&&claude.use)claude.use('downloads').then(x=>{DLN=x}).catch(()=>{})}catch(e){}
 function fbSave(fn,csv){const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});let f=null;try{f=new File([blob],fn,{type:'text/csv'})}catch(e){}
 const anchor=()=>{try{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fn;document.body.appendChild(a);a.click();a.remove();saveMsg='ダウンロードを開始しました。ダウンロード一覧を確認してください。保存されない場合は、下の文字をコピーしてください'}catch(e){saveMsg='自動保存できなかったため、下の文字をコピーしてください'}};
 if(f&&navigator.share&&navigator.canShare&&navigator.canShare({files:[f]}))return navigator.share({files:[f],title:fn}).then(()=>{saveMsg='共有画面を開きました。「ファイルに保存」を選ぶと保存できます'}).catch(e=>{if(e&&e.name==='AbortError')saveMsg='保存をキャンセルしました';else anchor()});
 anchor();return Promise.resolve()}
-function csvBoxOld(){return CSVBOX?`<div style="margin-top:6px"><small>ダウンロードされない場合は、この文字をコピーして、メモやExcelに貼り付けてください（CSV）</small><textarea id=csvb readonly rows=5 style="width:100%;font:12px monospace;margin-top:4px">${esc(CSVBOX.replace('\ufeff',''))}</textarea><button class=sub onclick="cpCsv()">コピー</button></div>`:''}
-function cpCsv(){const t=$('#csvb');if(!t)return;t.select();try{navigator.clipboard.writeText(t.value)}catch(e){}try{document.execCommand('copy')}catch(e){}saveMsg='コピーしました';const s=document.querySelector('.noprint small:last-of-type');}
 let saveMsg='';
 function csvOf(y,m){const pre=y+'-'+P(m+1),q=s=>'"'+String(s).replace(/"/g,'""')+'"',xs=S.shifts.filter(x=>x.date.startsWith(pre)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.s-b.s),L=[[y+'年'+(m+1)+'月 シフト表（'+STL[stGet()]+'）',asof()].map(q).join(','),['日付','曜日','バイト','開始','終了','コマ数','休憩(分)','状態','金額(円)'].map(q).join(',')],bj={};let tot=0;
 xs.forEach(x=>{const j=J(x.job)||{},r=calc(x),br=x.br!=null?x.br:(j.kind==='lesson'?0:+j.brk||0),nm=xlName(j);tot+=r.p;bj[nm]=(bj[nm]||0)+r.p;L.push([x.date,WD[new Date(x.date.replace(/-/g,'/')).getDay()],nm,ft(x.s),ft(x.e),x.n||'',br,x.tmp?'仮':'確定',Math.round(r.p)].map(q).join(','))});
@@ -349,9 +891,6 @@ function pdfShare(){if(!PDFB)return;const f=new File([PDFB.blob],PDFB.fn,{type:'
 function pdfOpen(){if(PDFB)window.open(URL.createObjectURL(PDFB.blob),'_blank')}
 function pdfDl(){if(!PDFB)return;const a=document.createElement('a');a.href=URL.createObjectURL(PDFB.blob);a.download=PDFB.fn;document.body.appendChild(a);a.click();a.remove()}
 function csvBox(){return PDFB?`<div style="margin-top:6px"><small>PDFができました：${esc(PDFB.fn)}</small><div class=f><button class=sub onclick="pdfShare()">共有／ファイルに保存</button><button class=sub onclick="pdfOpen()">PDFを開く</button><button class=sub onclick="pdfDl()">ダウンロード</button></div></div>`:''}
-async function saveFileCsv(){const y=cur.getFullYear(),m=cur.getMonth(),d=DLN;
-if(!d){const fn='バイトシフト調整_'+y+'年'+(m+1)+'月_'+STL[stGet()]+'.csv',csv=csvOf(y,m);CSVBOX=csv;await fbSave(fn,csv);save();R();return}
-try{await d.save({filename:'バイトシフト調整_'+y+'年'+(m+1)+'月_'+STL[stGet()]+'.csv',data:csvOf(y,m)});saveMsg='保存しました（'+(m+1)+'月・'+STL[stGet()]+'）';lg('ファイル保存 '+(m+1)+'月')}catch(e){saveMsg=e&&e.code==='declined'?'保存をキャンセルしました':'保存できませんでした（'+(e&&e.code||'error')+'）'}save();R()}
 function saveUI(){return `<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin-top:6px"><input type=checkbox style="width:auto" ${S.autoSave!==false?'checked':''} onchange="S.autoSave=this.checked;save();R()"> 「確定」にしたとき、自動でファイル保存を開始する</label><button class=sub style="margin-top:6px" onclick="saveFile()">💾 今すぐ保存（PDF）</button> <small>${saveMsg}</small>${csvBox()}`}
 const FJ=new Set();
 function fOk(x){return !FJ.size||FJ.has(x.job)}
@@ -371,7 +910,7 @@ const xs=S.shifts.filter(x=>x.date.startsWith(d.pre)).sort((a,b)=>a.date<b.date?
 const rows=jobs.map(j=>{const o=d.t[j.id],w=wageOf(j,d.pre+'-15');return `<tr><td>${esc(xlName(j))}</td><td>${j.kind==='lesson'&&j.pay==='lesson'?num(w)+'/コマ':num(w)+'/h'}</td><td>${o.c}</td><td>${o.h.toFixed(1)}</td><td>${num(o.tr)}</td><td>${num(o.p-o.tp)}</td><td>${num(o.tp)}</td><td><b>${num(o.p)}</b></td><td>${T.p?Math.round(o.p/T.p*100):0}%</td></tr>`}).join('');
 return `<div class="ps ms"><div class="pbn${st==='fixed'?'':st==='semi'?' sm':' dr'}">【${STL[st]}】</div><div class=pt><span class=pmo>${m+1}月</span><small>${y}年 収入決算　${asof()}</small></div><div class=yk><div>合計（見込み）<br><b>${yen(T.p)}</b></div><div>確定分<br><b>${yen(T.p-T.tp)}</b></div><div>仮の分<br><b>${yen(T.tp)}</b></div><div>${g?'目標 '+yen(g)+'<br><b>'+Math.round(T.p/g*100)+'%</b>':'目標<br><b>未設定</b>'}</div></div><div class=yk><div>出勤日数<br><b>${d.days}日</b></div><div>シフト回数<br><b>${T.c}回</b></div><div>総労働時間<br><b>${T.h.toFixed(1)}h</b></div><div>時給換算<br><b>${T.h?yen(T.p/T.h):'—'}</b></div><div>1日平均<br><b>${d.days?yen(T.p/d.days):'—'}</b></div></div><div class=yk><div>${PT.p?'前月 '+yen(PT.p)+'　前月比 <b>'+(T.p-PT.p>=0?'+':'')+yen(T.p-PT.p)+'</b>':'前月のデータはありません'}</div>${hasA?`<div>実際の入金 <b>${yen(aT)}</b>　見込みとの差 ${aT-aE>=0?'+':''}${yen(aT-aE)}</div>`:''}</div><table class=yt><tr><th>バイト</th><th>時給</th><th>回数</th><th>時間</th><th>交通費</th><th>確定分</th><th>仮</th><th>合計</th><th>割合</th></tr>${rows}<tr><th>合計</th><th></th><th style="text-align:right">${T.c}</th><th style="text-align:right">${T.h.toFixed(1)}</th><th style="text-align:right">${num(T.tr)}</th><th style="text-align:right">${num(T.p-T.tp)}</th><th style="text-align:right">${num(T.tp)}</th><th style="text-align:right">${num(T.p)}</th><th></th></tr></table><div style="font-weight:700;font-size:10px">日別の内訳</div><div class=pls>${[xs.filter(x=>+x.date.slice(8)<=15),xs.filter(x=>+x.date.slice(8)>15)].map(h=>`<div>${h.map(li).join('')}</div>`).join('')}</div><div class=pmm><b>メモ</b><div class=pmt>${memoHtml(d.pre)}</div></div></div>`}
 let DM=new Set();
-const VER=47;
+const VER=48;
 function undo(){if(Date.now()-ubSupp<500||!UH.length)return;RH.push(LAST);LAST=UH.pop();S=JSON.parse(LAST);LT=0;try{localStorage.setItem(KEY,LAST)}catch(e){}DM.clear();PS.clear();R()}
 function redo(){if(Date.now()-ubSupp<500||!RH.length)return;UH.push(LAST);LAST=RH.pop();S=JSON.parse(LAST);LT=0;try{localStorage.setItem(KEY,LAST)}catch(e){}DM.clear();PS.clear();R()}
 function verTag(){return `<div class=noprint style="text-align:center;color:var(--mu);font-size:11px;margin-top:12px">バイトシフト調整 ver${VER}${CURR_USER?'（ID: '+esc(CURR_USER)+'）':''}</div>`}
@@ -382,7 +921,6 @@ function ubUp(e){clearTimeout(ubT);if(ubD&&ubD.drag){try{localStorage.setItem('b
 function ubReset(){UP=null;try{localStorage.removeItem('baito-undo-pos')}catch(_){}ubSupp=Date.now();R()}
 function undoBar(){const pos=UP?`left:${Math.max(0,Math.min(UP.x,innerWidth-240))}px;top:${Math.max(0,Math.min(UP.y,innerHeight-52))}px`:'left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom,0px))';
 return `<div class=noprint title="長押しで移動" onpointerdown="ubDown(event)" onpointermove="ubMove(event)" onpointerup="ubUp(event)" onpointercancel="ubUp(event)" style="position:fixed;${pos};z-index:20;display:flex;gap:8px;align-items:center;background:var(--card);border:1px solid var(--bd);border-radius:24px;padding:6px 10px;box-shadow:0 2px 10px #0003;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none"><span style="color:var(--mu);font-size:16px">⠿</span><button class=sub ${UH.length?'':'disabled'} onclick="undo()">↩ 元に戻す${UH.length?'（'+UH.length+'）':''}</button><button class=sub ${RH.length?'':'disabled'} onclick="redo()">↪ やり直す</button>${UP?'<button class=sub title="位置を戻す" onclick="ubReset()">↺</button>':''}</div>`}
-function undoBarOld(){return `<div class=noprint style="position:fixed;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:20;display:flex;gap:8px;background:var(--card);border:1px solid var(--bd);border-radius:24px;padding:6px 10px;box-shadow:0 2px 10px #0003"><button class=sub ${UH.length?'':'disabled'} onclick="undo()">↩ 元に戻す${UH.length?'（'+UH.length+'）':''}</button><button class=sub ${RH.length?'':'disabled'} onclick="redo()">↪ やり直す</button></div>`}
 function evChips(k){return (S.events||[]).filter(e=>e.date===k).map(e=>`<span class=chip style="background:#7048e8">♪ ${esc(e.title)}${e.s!=null?' '+tm(e.s):''}</span>`).join('')}
 function evPk(k){return (S.events||[]).filter(e=>e.date===k).map(e=>`<div class=pk style="border-left:3px solid #7048e8"><b>予定</b><br>${esc(e.title)}${e.s!=null?' '+tm(e.s)+(e.e!=null?'-'+tm(e.e):''):''}</div>`).join('')}
 function evBox(){const xs=(S.events||[]).filter(e=>e.date===sel).sort((a,b)=>(a.s||0)-(b.s||0));return `<div class=card style="padding:10px"><b>自分の予定</b>`+xs.map(e=>`<div class=row><span class=dot style="background:#7048e8"></span><span>${esc(e.title)}<br><small>${e.s!=null?tm(e.s)+(e.e!=null?'〜'+tm(e.e):''):'時間なし'}</small></span><button class=sub onclick="delEv('${e.id}')">削除</button></div>`).join('')+`<div class=f><input id=evt placeholder="予定の名前（例：病院・友達と食事）"></div><div class=f><label>開始<input type=time id=evs></label><label>終了<input type=time id=eve></label></div><button class=sub onclick="addEv()">予定を追加</button></div>`}
@@ -408,13 +946,12 @@ else if(k==='clr'){delete x.as;delete x.ae;delete x.an}
 lg('シフトを編集 '+(+x.date.slice(5,7))+'/'+(+x.date.slice(8))+' '+xlName(J(x.job)));save();R()}
 function addTerm(){const s=S.sch,l=s.terms[s.terms.length-1],f=d=>d.getFullYear()+'-'+P(d.getMonth()+1)+'-'+P(d.getDate()),st=l?new Date(l.end.replace(/-/g,'/')):new Date();if(l)st.setDate(st.getDate()+1);const en=new Date(st);en.setDate(en.getDate()+90);s.terms.push({id:uid(),name:'新しい日程',start:f(st),end:f(en),week:{}});lg('時間割の日程を追加');save();R()}
 function delTerm(i){S.sch.terms.splice(i,1);lg('時間割の日程を削除');save();R()}
-function sch2(){const s=S.sch;return s.terms.map((t,i)=>`<div class=card><details ${OP.has('t'+i)?'open':''} ontoggle="togOP('t${i}',this.open)"><summary style="font-weight:700;cursor:pointer;padding:4px 0">${esc(t.name||'日程')}　<small>${t.start}〜${t.end}</small></summary><div class=f><input value="${esc(t.name||'日程')}" oninput="S.sch.terms[${i}].name=this.value;save()"><button class=sub onclick="delTerm(${i})">この日程を削除</button></div><div class=f><label>開始<input type=date value="${t.start}" oninput="S.sch.terms[${i}].start=this.value;save()"></label><label>終了<input type=date value="${t.end}" oninput="S.sch.terms[${i}].end=this.value;save()"></label></div><small>書き方：12345＝1〜5限／23＝2〜3限／2休講3＝2限が休講／(2)＝行かなくてOK</small>`+[1,2,3,4,5,6].map(d=>`<div class=f><label>${WD[d]}曜<input value="${esc((t.week||{})[d]||'')}" placeholder="例 12345" oninput="(S.sch.terms[${i}].week=S.sch.terms[${i}].week||{})[${d}]=this.value;save()"></label></div>`).join('')+`</details></div>`).join('')+`<button class=pri onclick="addTerm()">＋ 新しい日程（時間割）を追加</button><div class=card style="margin-top:10px"><b>時限の時間</b>`+s.times.map((t,i)=>`<div class=f><label>${i+1}限 開始<input type=time value="${tm(t[0])}" oninput="tt(${i},0,this.value)"></label><label>終了<input type=time value="${tm(t[1])}" oninput="tt(${i},1,this.value)"></label></div>`).join('')+`</div><small>期間が重なるときは、開始日があとの日程が使われます。祈日などは、カレンダーの日付をタップして「この日は授業なし」。</small>`}
+function sch2(){const s=S.sch;return s.terms.map((t,i)=>`<div class=card><details ${OP.has('t'+i)?'open':''} ontoggle="togOP('t${i}',this.open)"><summary style="font-weight:700;cursor:pointer;padding:4px 0">${esc(t.name||'日程')}　<small>${t.start}〜${t.end}</small></summary><div class=f><input value="${esc(t.name||'日程')}" oninput="S.sch.terms[${i}].name=this.value;save()"><button class=sub onclick="delTerm(${i})">この日程を削除</button></div><div class=f><label>開始<input type=date value="${t.start}" oninput="S.sch.terms[${i}].start=this.value;save()"></label><label>終了<input type=date value="${t.end}" oninput="S.sch.terms[${i}].end=this.value;save()"></label></div><small>書き方：12345＝1〜5限／23＝2〜3限／2休講3＝2限が休講／(2)＝行かなくてOK</small>`+[1,2,3,4,5,6].map(d=>`<div class=f><label>${WD[d]}曜<input value="${esc((t.week||{})[d]||'')}" placeholder="例 12345" oninput="(S.sch.terms[${i}].week=S.sch.terms[${i}].week||{})[${d}]=this.value;save()"></label></div>`).join('')+`</details></div>`).join('')+`<button class=pri onclick="addTerm()">＋ 新しい日程（時間割）を追加</button><div class=card style="margin-top:10px"><b>時限の時間</b>`+s.times.map((t,i)=>`<div class=f><label>${i+1}限 開始<input type=time value="${tm(t[0])}" oninput="tt(${i},0,this.value)"></label><label>終了<input type=time value="${tm(t[1])}" oninput="tt(${i},1,this.value)"></label></div>`).join('')+`</div><small>期間が重なるときは、開始日があとの日程が使われます。祝日などは、カレンダーの日付をタップして「この日は授業なし」。</small>`}
 const PS=new Map();
 function setS3(id,v){const x=S.shifts.find(o=>o.id===id);if(!x)return;DM.delete(id);PS.delete(id);if(v==='del')DM.add(id);else if(v!==(x.tmp?'tmp':'fix'))PS.set(id,v);R()}
 function stagedN(){return S.shifts.filter(x=>DM.has(x.id)||PS.has(x.id)).length}
 function applyAll(){let a=0,b=0;S.shifts.forEach(x=>{const v=PS.get(x.id);if(v==='fix'){delete x.tmp;a++}else if(v==='tmp'){x.tmp=1;b++}});const c=S.shifts.filter(x=>DM.has(x.id)).length;S.shifts=S.shifts.filter(x=>!DM.has(x.id));DM.clear();PS.clear();lg('一覧の変更を確定 確定'+a+'件・仮'+b+'件・削除'+c+'件');save();R()}
 function cancelStage(){DM.clear();PS.clear();R()}
-function applyDel(){const n=S.shifts.filter(x=>DM.has(x.id)).length;S.shifts=S.shifts.filter(x=>!DM.has(x.id));DM.clear();lg('削除 一覧から '+n+'件');save();R()}
 function shiftList2(){const pre=gk(),all=S.shifts.filter(x=>x.date.startsWith(pre)&&fOk(x)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.s-b.s);if(!all.length)return'';
 const xs=S.onlyTmp?all.filter(x=>x.tmp):all,nd=all.filter(x=>DM.has(x.id)).length;
 return `<div class=noprint><b>シフト一覧</b><label style="float:right;font-size:12px"><input type=checkbox style="width:auto" ${S.onlyTmp?'checked':''} onchange="S.onlyTmp=this.checked;save();R()"> 仮だけ表示</label><div style="margin-top:6px">`+xs.map(x=>{const j=J(x.job)||{name:'?',color:'#999'},c=calc(x),d=new Date(x.date.replace(/-/g,'/')),st=DM.has(x.id)?'del':PS.has(x.id)?PS.get(x.id):x.tmp?'tmp':'fix',rb=(v,l)=>`<label style="font-size:13px;white-space:nowrap;margin-left:8px"><input type=radio name="r${x.id}" style="width:auto" ${st===v?'checked':''} onchange="setS3('${x.id}','${v}')">${l}</label>`;
@@ -426,7 +963,7 @@ function dayTmp(){const xs=S.shifts.filter(x=>x.date===sel&&x.tmp);if(!xs.length
 function dayTmpOk(){let n=0;S.shifts.forEach(x=>{if(x.date===sel&&x.tmp){delete x.tmp;n++}});lg('仮を確定 '+(+sel.slice(5,7))+'/'+(+sel.slice(8))+' '+n+'件');save();R()}
 function dayTmpDel(){if(!dArm){dArm=1;R();return}const n=S.shifts.filter(x=>x.date===sel&&x.tmp).length;S.shifts=S.shifts.filter(x=>!(x.date===sel&&x.tmp));dArm=0;lg('削除 仮のシフト '+(+sel.slice(5,7))+'/'+(+sel.slice(8))+' '+n+'件');save();R()}
 function openDay(k){sel=k;dArm=0;R()}
-function sheet(){if(!sel)return'';const cf=conf();
+function sheet(){if(!sel)return'';
 return `<div class=ov onclick="if(event.target===this){sel=null;R()}"><div class=sh><h3 style="margin:0 0 8px">${sel.replace(/-/g,'/')}</h3>`+dsec('sch','🏫 学校の時間割 <small>'+esc(sText(sel)||'なし')+'</small>',schBox())+dsec('ev','♪ 自分の予定 <small>'+((S.events||[]).filter(e=>e.date===sel).length)+'件</small>',evBox())+dsec('sh','💼 シフト <small>'+S.shifts.filter(x=>x.date===sel).length+'件</small>',S.shifts.filter(x=>x.date===sel).map(x=>{const j=J(x.job)||{name:'?',color:'#999'},c=calc(x);return `<div class=row><span class=dot style="background:${j.color}"></span><span>${esc(j.name)}<br><small>${ft(x.s)}〜${ft(x.e)}${x.n?'（'+x.n+'コマ）':''}${(x.br!=null?x.br:j.kind==='lesson'?0:+j.brk||0)?'・休憩'+(x.br!=null?x.br:+j.brk)+'分':''}${x.al?'・手当'+yen(x.al):''}${x.as!=null?'・実際'+ft(x.as)+'〜'+ft(x.ae):''}${x.an!=null?'・実際'+x.an+'コマ':''} ・ ${yen(c.p)}</small>${j.kind==='lesson'?'':`<br><label style="font-size:12px;color:var(--mu)">休憩 <input type=number min=0 step=5 value=${x.br!=null?x.br:+j.brk||0} style="width:64px;padding:4px" onchange="setBr('${x.id}',this.value)">分</label>`}<br><label style="font-size:12px;color:var(--mu)"><input type=checkbox style="width:auto" ${x.tmp?'checked':''} onchange="setTmp('${x.id}',this.checked)"> 仮（未確定）</label><br><button class=sub style="padding:3px 8px;font-size:12px;margin-top:4px" onclick="ed=ed==='${x.id}'?null:'${x.id}';R()">${ed===x.id?'閉じる':'編集'}</button>${ed===x.id?editForm(x,j):''}</span><button class=sub onclick="delS('${x.id}')">削除</button></div>`}).join('')+dayTmp())+dsec('add','＋ シフトを追加',form())+`</div></div>`}
 function form(){if(!S.jobs.length)return'<small>先に「バイト」タブで登録してください</small>';const j=J(fj)||S.jobs[0];fj=j.id;
 const o=S.jobs.map(q=>`<option value="${q.id}" ${q.id===fj?'selected':''}>${esc(q.name)}</option>`).join(''),sl=`<select onchange="fj=this.value;R()">${o}</select>`;
@@ -471,31 +1008,7 @@ if(j.kind==='lesson'){x.s=un(a.st);x.n=a.n;x.e=x.s+x.n*j.len+(x.n-1)*j.gap}else{
 if(bad(x)){continue}S.shifts.push(x);got++;add++}
 if(got<cnt)skip+=cnt-got})});
 save();V='cal';R();alert(`${add}件のシフトを提案しました`+(skip?`（調整できず${skip}件は入れていません）`:''))}
-function inc(){const t=monthData(),ts=Object.values(t).reduce((a,b)=>a+b.p,0);
-return nav()+`<div class=card><table><tr><th>バイト</th><th>回数</th><th>時間</th><th>給料</th></tr>`+S.jobs.map(j=>`<tr><td style="color:${j.color}">${esc(j.name)}</td><td>${t[j.id].c}</td><td>${t[j.id].h.toFixed(1)}h</td><td>${yen(t[j.id].p)}</td></tr>`).join('')+`<tr><td><b>合計</b></td><td></td><td></td><td><b>${yen(ts)}</b></td></tr></table></div><div class=sum><small>この月のペースが1年続いた場合：<b>${yen(ts*12)}</b><br>目安：103万円 / 106万円 / 130万円の扶養ラインに注意（実際の条件は勤務先・年齢で異なります）。<br>塾のコマ単価は「バイト」タブで時給/コマ単価を切替できます。</small></div>`}
 let incY=new Date().getFullYear();
 const ymov=d=>{incY+=d;R()};
 const xlName=j=>j.xl||({a:'しらこばと',b:'ララテラス',c:'塾'})[j.id]||j.name;
-function yearData(){const t={},n=new Date(),td=n.getFullYear()+'-'+P(n.getMonth()+1)+'-'+P(n.getDate());S.jobs.forEach(j=>t[j.id]={m:Array(12).fill(0),d:0});S.shifts.forEach(x=>{if(+x.date.slice(0,4)!==incY||!t[x.job])return;const p=calc(x).p;t[x.job].m[+x.date.slice(5,7)-1]+=p;if(x.date<=td)t[x.job].d+=p});return t}
-const XN=['塾','しらこばと','ララテラス'];
-function xrows(t){return XN.map(n=>{const j=S.jobs.find(q=>xlName(q)===n);return(j?t[j.id].m:Array(12).fill(0)).map(v=>Math.round(v)).join('\t')}).join('\n')}
-function cpx(){const ta=$('#tsv');ta.select();try{navigator.clipboard.writeText(ta.value)}catch(e){}try{document.execCommand('copy')}catch(e){}$('#cpm').textContent='　コピーしました（できない時は枠を長押ししてコピー）'}
-function actG(j){S.act=S.act||{};const k=incY+'-'+j.id;return S.act[k]||(S.act[k]=Array(12).fill(null))}
-function setAct(ji,m,v){actG(S.jobs[ji])[m]=v===''?null:+v;lg(`実際の入金 ${xlName(S.jobs[ji])} ${m+1}月 ${v===''?'削除':yen(+v)}`);save();R()}
-function cmp(t){let ta=0,te=0;const inp=S.jobs.map((j,ji)=>`<tr><td style="color:${j.color}">${esc(xlName(j))}</td>${actG(j).map((v,m)=>`<td><input type=number value="${v==null?'':v}" placeholder="${Math.round(t[j.id].m[m])||''}" onchange="setAct(${ji},${m},this.value)" style="width:80px;padding:4px;font-size:12px"></td>`).join('')}</tr>`).join('');
-const sm=S.jobs.map(j=>{let a=0,e=0,n=0;actG(j).forEach((v,m)=>{if(v!=null){a+=v;e+=t[j.id].m[m];n++}});ta+=a;te+=e;const d=a-e;return n?`<tr><td style="color:${j.color}">${esc(xlName(j))}</td><td>${n}か月</td><td>${yen(e)}</td><td>${yen(a)}</td><td style="color:${d<0?'var(--bad)':'inherit'}">${d>0?'+':''}${yen(d)}</td></tr>`:''}).join('');
-return `<div class=card><b>実際の入金と見込みの比較</b><br><small>給料が入った金額を、働いた月に入力してください（空欄の薄い数字は見込み額）。</small><div style="overflow-x:auto;margin-top:6px"><table style="min-width:1100px"><tr><th>バイト</th>${[...Array(12)].map((_,i)=>`<th>${i+1}月</th>`).join('')}</tr>${inp}</table></div>`+(sm?`<table style="margin-top:10px"><tr><th>バイト</th><th>入力月</th><th>見込み</th><th>実際</th><th>差額</th></tr>${sm}<tr><td><b>合計</b></td><td></td><td>${yen(te)}</td><td>${yen(ta)}</td><td style="color:${ta-te<0?'var(--bad)':'inherit'}"><b>${ta-te>0?'+':''}${yen(ta-te)}</b></td></tr></table><small>差額が大きい月は、時給・休憩・深夜割増の設定や、シフトの入力漏れを確認してください。</small>`:'')+`</div>`}
-function inc2(){const t=yearData(),lim=S.limit||1230000,mt=Array(12).fill(0);let done=0,all=0;
-S.jobs.forEach(j=>{t[j.id].m.forEach((v,i)=>mt[i]+=v);done+=t[j.id].d;all+=t[j.id].m.reduce((a,b)=>a+b,0)});
-const nz=mt.filter(v=>v>0),avg=nz.length?nz.reduce((a,b)=>a+b,0)/nz.length:0,un2=S.jobs.filter(j=>!XN.includes(xlName(j))),c=v=>`<td style="font-size:12px">${v?Math.round(v).toLocaleString():''}</td>`;
-return `<div class=bar><button onclick="ymov(-1)">‹</button><b>${incY}年</b><button onclick="ymov(1)">›</button></div><button class=sub onclick="prYear()" style="margin-bottom:10px">🖨 年間決算を印刷 / PDFにする</button><div class=sum style="margin:0 0 10px">現時点の合計（今日まで）<b> ${yen(done)}</b><br>年間見込み（予定を含む）<b> ${yen(all)}</b><br>限度 <input type=number value=${lim} style="width:120px;display:inline" oninput="S.limit=+this.value;save()"> 円　残り <b${lim-all<0?' class=warn':''}>${yen(lim-all)}</b><br><small>月平均 ${yen(avg)}（収入のある月のみ）／金額には交通費を含みます／限度の初期値はExcelの123万円</small></div><div class=card style="overflow-x:auto"><table style="min-width:860px"><tr><th>バイト</th>${[...Array(12)].map((_,i)=>`<th>${i+1}月</th>`).join('')}<th>合計</th></tr>`+S.jobs.map(j=>`<tr><td style="color:${j.color}">${esc(xlName(j))}</td>${t[j.id].m.map(c).join('')}<td><b>${Math.round(t[j.id].m.reduce((a,b)=>a+b,0)).toLocaleString()}</b></td></tr>`).join('')+`<tr><td><b>月の合計</b></td>${mt.map(c).join('')}<td><b>${Math.round(all).toLocaleString()}</b></td></tr></table></div>${cmp(t)}<div class=card><b>Excelに反映</b><br><small>「給料計算」シートの C9:N11（塾・しらこばと・ララテラス）に貼り付けると、Excelの合計・残り・月平均の式がそのまま動きます。</small><textarea id=tsv readonly rows=3 wrap=off style="width:100%;font:12px monospace;margin-top:6px">${xrows(t)}</textarea><button class=pri onclick="cpx()">コピー</button><small id=cpm></small>${un2.length?`<br><small>Excelに行がないバイト：${un2.map(j=>esc(xlName(j))).join('、')}（「バイト」タブのExcelの行名で合わせられます）</small>`:''}</div>`}
-function brkInit(){let ch=0;S.jobs.forEach(j=>{if(!j.brkInit&&j.kind!=='lesson'){if(/谷津/.test((j.xl||'')+j.name))j.brk=30;j.brkInit=1;ch=1}});if(ch)save()}
-function R(){
-  if(!CURR_USER){document.title='ログイン - バイトシフト調整ver47';$('#app').innerHTML=authView();return}
-  const _cr=document.querySelector('.cr'),_cs=_cr?_cr.scrollTop:0,_sh=document.querySelector('.sh'),_ss=_sh?_sh.scrollTop:0,_wy=window.scrollY;brkInit();document.title=docTitle();const T=[['cal','カレンダー'],['sch','時間割'],['inc','収入'],['jobs','バイト']];
-  $('#app').innerHTML=authHeader()+`<div class=tabs>${T.map(([k,n])=>`<button class="${V===k?'on':''}" onclick="V='${k}';R()">${n}</button>`).join('')}</div>`+({cal:calW,sch:sch2,inc:incAll,jobs})[V]()+sheet()+impSheet()+dlSheet()+printSheet()+yearSheet()+monthSheet()+verTag()+undoBar();if(sel)est();const c2=document.querySelector('.cr');if(c2)c2.scrollTop=_cs;const s2=document.querySelector('.sh');if(s2)s2.scrollTop=_ss;window.scrollTo(0,_wy)
-}
-const initUser=getCurrUserId();
-if(initUser&&loadUsers()[initUser]){CURR_USER=initUser;KEY=userKey(initUser);migrateLegacyIfNeeded(initUser);S=load();LAST=JSON.stringify(S)}
-R();
-</script></body></html>
+function yearData(){const t={},n=new Date(),td=n.getFullYear()+'-'+P(n.getMonth()+1)+'-'+P(n.getDate());S.jobs.forEach(j=>t[j.id]={m:Array(12).fill(0),d:0});S.shifts.forEach(x=>{if(+x.date.slice(0,4)!==incY||!t[x.job])return;const p=calc(x).p;t[x.job].m[+x.date.slice(5,7)-1]+=p;if(x.date<=td)t[x.
