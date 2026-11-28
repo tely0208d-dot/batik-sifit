@@ -45,7 +45,9 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1p
 </style></head><body><div id="app"></div>
 <script>
 const $=s=>document.querySelector(s),BASE_KEY='baito-v1',USERS_KEY='baito-users-v1',CURR_USER_KEY='baito-curr-user-v1',SYNC_CFG_KEY='baito-sync-cfg-v1',SEC_CFG_KEY='baito-sec-cfg-v1',SEC_LOG_KEY='baito-sec-log-v1',WD=['日','月','火','水','木','金','土'],P=n=>String(n).padStart(2,'0');
-const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,9);
+
 let CURR_USER=null,KEY=BASE_KEY,authMode='login',authErr='',authInfo='',syncOpen=false,syncStatus='',syncBusy=false,secOpen=false,secStatus='';
 let pendingOtp=null;
 
@@ -57,8 +59,8 @@ function loadSecCfg(){
     emailjsServiceId:'',
     emailjsTemplateId:'',
     maxAttempts:3,
-    autoWipeOnIntrusion:true,
-    requireOtpOnNewDevice:true,
+    autoWipeOnIntrusion:false,
+    requireOtpOnNewDevice:false,
     trustedDevices:[]
   };
   try{const x=localStorage.getItem(SEC_CFG_KEY);return Object.assign(defSec,x?JSON.parse(x):{})}catch(e){return defSec}
@@ -189,7 +191,7 @@ async function destroyAllData(reason='手動実行',targetId=''){
   addSecLog('WIPE_START',reason);
   await sendOwnerNotification('💥【重要】データ消去（破壊）を実行しました',reason,uidToWipe);
 
-  if(uidToWipe&&SYNC_CFG.token&&SYNC_CFG.owner&&SYNC_CFG.repo){
+  if(uidToWipe&&SYNC_CFG.provider==='github'&&SYNC_CFG.token&&SYNC_CFG.owner&&SYNC_CFG.repo){
     try{
       const path=syncFilePath(uidToWipe);
       const curFile=await ghGetFile(path).catch(()=>null);
@@ -225,7 +227,17 @@ async function destroyAllData(reason='手動実行',targetId=''){
 }
 
 function loadSyncCfg(){
-  const defCfg={owner:'tely0208d-dot',repo:'batik-sifit',branch:'main',token:'',autoPull:true};
+  const defCfg={
+    provider:'supabase',
+    sbUrl:'',
+    sbKey:'',
+    sbTable:'baito_sync',
+    owner:'tely0208d-dot',
+    repo:'batik-sifit',
+    branch:'main',
+    token:'',
+    autoPull:true
+  };
   try{const x=localStorage.getItem(SYNC_CFG_KEY);return Object.assign(defCfg,x?JSON.parse(x):{})}catch(e){return defCfg}
 }
 function saveSyncCfg(cfg){try{localStorage.setItem(SYNC_CFG_KEY,JSON.stringify(cfg))}catch(e){}}
@@ -275,8 +287,58 @@ async function ghPutFile(path,contentStr,sha,message){
   return await res.json();
 }
 
+function sbHeaders(){
+  return{
+    apikey:SYNC_CFG.sbKey,
+    Authorization:`Bearer ${SYNC_CFG.sbKey}`,
+    'Content-Type':'application/json',
+    Prefer:'resolution=merge-duplicates,return=representation'
+  };
+}
+
+function sbBase(){
+  const base=String(SYNC_CFG.sbUrl||'').replace(/\/+$/,'');
+  const tbl=encodeURIComponent((SYNC_CFG.sbTable||'baito_sync').trim()||'baito_sync');
+  return `${base}/rest/v1/${tbl}`;
+}
+
+async function sbGetPayload(userId){
+  const uidNorm=userId.trim().toLowerCase();
+  const url=`${sbBase()}?user_id=eq.${encodeURIComponent(uidNorm)}&select=user_id,payload,updated_at`;
+  const res=await fetch(url,{headers:sbHeaders()});
+  if(!res.ok){
+    const t=await res.text().catch(()=>'');
+    throw new Error(`Supabase読込エラー (${res.status}) ${t.slice(0,80)}`);
+  }
+  const rows=await res.json();
+  if(!Array.isArray(rows)||!rows.length)return null;
+  return rows[0].payload||null;
+}
+
+async function sbPutPayload(userId,payloadObj){
+  const uidNorm=userId.trim().toLowerCase();
+  const res=await fetch(`${sbBase()}?on_conflict=user_id`,{
+    method:'POST',
+    headers:sbHeaders(),
+    body:JSON.stringify([{
+      user_id:uidNorm,
+      payload:payloadObj,
+      updated_at:new Date().toISOString()
+    }])
+  });
+  if(!res.ok){
+    const t=await res.text().catch(()=>'');
+    throw new Error(`Supabase保存エラー (${res.status}) ${t.slice(0,80)}`);
+  }
+  return await res.json();
+}
+
 function updateSyncFormFromInputs(){
-  const o=$('#scOwner'),r=$('#scRepo'),b=$('#scBranch'),tk=$('#scToken'),ap=$('#scAutoPull');
+  const pr=$('#scProvider'),su=$('#scSbUrl'),sk=$('#scSbKey'),st=$('#scSbTable'),o=$('#scOwner'),r=$('#scRepo'),b=$('#scBranch'),tk=$('#scToken'),ap=$('#scAutoPull');
+  if(pr)SYNC_CFG.provider=pr.value;
+  if(su)SYNC_CFG.sbUrl=su.value.trim();
+  if(sk)SYNC_CFG.sbKey=sk.value.trim();
+  if(st)SYNC_CFG.sbTable=st.value.trim()||'baito_sync';
   if(o)SYNC_CFG.owner=o.value.trim();
   if(r)SYNC_CFG.repo=r.value.trim();
   if(b)SYNC_CFG.branch=(b.value.trim()||'main');
@@ -291,14 +353,20 @@ function saveSyncSettings(){
   R();
 }
 
+async function fetchRemotePayload(userId){
+  if(SYNC_CFG.provider==='supabase'){
+    if(!SYNC_CFG.sbUrl||!SYNC_CFG.sbKey)return null;
+    return await sbGetPayload(userId);
+  }
+  if(!SYNC_CFG.token||!SYNC_CFG.owner||!SYNC_CFG.repo)return null;
+  const file=await ghGetFile(syncFilePath(userId));
+  if(!file||!file.content)return null;
+  return JSON.parse(fromB64Utf8(file.content));
+}
+
 async function pushCloud(silent=false){
   if(!CURR_USER)return;
   updateSyncFormFromInputs();
-  if(!SYNC_CFG.token||!SYNC_CFG.owner||!SYNC_CFG.repo){
-    syncStatus='所有者・リポジトリ・Tokenを入力してください';
-    if(!silent)R();
-    return;
-  }
   syncBusy=true;
   if(!silent){syncStatus='クラウドへ保存中…';R()}
   try{
@@ -310,10 +378,16 @@ async function pushCloud(silent=false){
       account:users[CURR_USER]||null,
       data:S
     };
-    const path=syncFilePath(CURR_USER);
-    let sha=null;
-    try{const curFile=await ghGetFile(path);if(curFile&&curFile.sha)sha=curFile.sha}catch(_){}
-    await ghPutFile(path,JSON.stringify(payload),sha,`sync ${CURR_USER} ${new Date().toISOString()}`);
+    if(SYNC_CFG.provider==='supabase'){
+      if(!SYNC_CFG.sbUrl||!SYNC_CFG.sbKey)throw new Error('Supabase URL と Anonキーを入力してください');
+      await sbPutPayload(CURR_USER,payload);
+    }else{
+      if(!SYNC_CFG.token||!SYNC_CFG.owner||!SYNC_CFG.repo)throw new Error('所有者・リポジトリ・Tokenを入力してください');
+      const path=syncFilePath(CURR_USER);
+      let sha=null;
+      try{const curFile=await ghGetFile(path);if(curFile&&curFile.sha)sha=curFile.sha}catch(_){}
+      await ghPutFile(path,JSON.stringify(payload),sha,`sync ${CURR_USER} ${new Date().toISOString()}`);
+    }
     const now=new Date();
     syncStatus=`クラウドへ保存しました（${P(now.getHours())}:${P(now.getMinutes())}:${P(now.getSeconds())}）`;
   }catch(e){
@@ -327,20 +401,14 @@ async function pushCloud(silent=false){
 async function pullCloud(silent=false){
   if(!CURR_USER)return;
   updateSyncFormFromInputs();
-  if(!SYNC_CFG.token||!SYNC_CFG.owner||!SYNC_CFG.repo){
-    if(!silent){syncStatus='所有者・リポジトリ・Tokenを入力してください';R()}
-    return;
-  }
   syncBusy=true;
   if(!silent){syncStatus='クラウドから読み込み中…';R()}
   try{
-    const path=syncFilePath(CURR_USER);
-    const file=await ghGetFile(path);
-    if(!file||!file.content){
-      syncStatus='クラウドにまだ保存データがありません';
+    const parsed=await fetchRemotePayload(CURR_USER);
+    if(!parsed){
+      if(!silent)syncStatus='クラウドにまだ保存データがありません（または未設定です）';
       syncBusy=false;R();return;
     }
-    const parsed=JSON.parse(fromB64Utf8(file.content));
     if(parsed.wiped){
       syncStatus='このアカウントのデータはセキュリティ保護により消去されています';
       syncBusy=false;R();return;
@@ -406,7 +474,7 @@ async function enterSession(id){
   trustCurrentDevice(id);
   addSecLog('LOGIN_OK',`正規ログイン成功（ID:${id}）`);
   R();
-  if(SYNC_CFG.autoPull&&SYNC_CFG.token)pullCloud(true);
+  if(SYNC_CFG.autoPull)pullCloud(true);
 }
 
 function logout(){
@@ -463,7 +531,7 @@ async function completeOtp(ev){
     saveUsers(users);
     if(email&&!SEC_CFG.notifyEmail){SEC_CFG.notifyEmail=email;saveSecCfg(SEC_CFG)}
     await enterSession(id);
-    if(SYNC_CFG.token)pushCloud(true);
+    pushCloud(true);
   }else if(purpose==='new_device'){
     users[id].failedAttempts=0;
     users[id].emailVerified=true;
@@ -496,12 +564,10 @@ async function submitAuth(ev){
     return;
   }
 
-  if(!users[id]&&SYNC_CFG.token){
+  if(!users[id]){
     try{
-      const path=syncFilePath(id);
-      const file=await ghGetFile(path);
-      if(file&&file.content){
-        const parsed=JSON.parse(fromB64Utf8(file.content));
+      const parsed=await fetchRemotePayload(id);
+      if(parsed){
         if(parsed.wiped){
           await handleIntrusionDetected('ワイプ済みアカウントへのログイン試行',id);
           return;
@@ -553,7 +619,7 @@ function authView(){
   const users=loadUsers(),ids=Object.keys(users),logs=loadSecLog();
   return `<div class=auth-wrap>
     <h2 style="margin:0 0 6px">バイトシフト調整 ver48</h2>
-    <small>メール確認コード・不正ログイン通知・データ保護（消去）機能付き</small>
+    <small>端末間同期・メール確認コード・不正ログイン通知・データ保護機能付き</small>
     ${authInfo?`<div class=otp-box>${esc(authInfo)}${pendingOtp?`<div style="margin-top:6px"><b>確認コード（画面表示）：<span style="font-size:18px;letter-spacing:3px;color:var(--ac)">${esc(pendingOtp.code)}</span></b></div>`:''}</div>`:''}
     ${pendingOtp?`
       <form onsubmit="completeOtp(event)" class=card style="margin-top:10px;background:var(--bg)">
@@ -578,12 +644,12 @@ function authView(){
       </form>
     `}
     <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--bd)">
-      <button type=button class=sub style="width:100%" onclick="secOpen=!secOpen;R()">🛡️ セキュリティ・通知・データ保護設定</button>
-      ${secOpen?secSettingsBox():''}
-    </div>
-    <div style="margin-top:8px">
       <button type=button class=sub style="width:100%" onclick="syncOpen=!syncOpen;R()">☁️ クラウド同期設定（Mac / iPhone 共有）</button>
       ${syncOpen?syncSettingsBox():''}
+    </div>
+    <div style="margin-top:8px">
+      <button type=button class=sub style="width:100%" onclick="secOpen=!secOpen;R()">🛡️ セキュリティ・通知・データ保護設定</button>
+      ${secOpen?secSettingsBox():''}
     </div>
     ${logs.length?`<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--bd)"><b>直近のセキュリティログ</b>${logs.slice(0,4).map(l=>`<div style="font-size:11px;color:var(--mu);margin-top:4px">[${esc(l.type)}] ${esc(l.detail)} <small>(${esc(l.time.slice(0,19).replace('T',' '))})</small></div>`).join('')}</div>`:''}
     ${ids.length?`<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--bd)"><small>この端末の登録済みID：${ids.map(x=>esc(x)).join('、 ')}</small></div>`:''}
@@ -653,12 +719,19 @@ function secSettingsBox(){
 }
 
 function syncSettingsBox(){
+  const isSb=SYNC_CFG.provider==='supabase';
   return `<div class=card style="margin-top:8px;background:var(--bg)">
-    <b>GitHub クラウド同期設定</b><br>
-    <small>自分のGitHubリポジトリにIDごとのデータを保存して別端末と同期します（Contents: Read and write のFine-grained tokenが必要）。</small>
-    <div class=f><label>所有者<input id=scOwner value="${esc(SYNC_CFG.owner)}" placeholder="tely0208d-dot" autocapitalize=off></label><label>リポジトリ<input id=scRepo value="${esc(SYNC_CFG.repo)}" placeholder="batik-sifit" autocapitalize=off></label></div>
-    <div class=f><label>ブランチ<input id=scBranch value="${esc(SYNC_CFG.branch)}" placeholder="main" autocapitalize=off></label></div>
-    <div class=f><label>GitHub Token<input type=password id=scToken value="${esc(SYNC_CFG.token)}" placeholder="github_pat_..." autocomplete=off></label></div>
+    <b>クラウド同期設定（Mac / iPhone 共有）</b><br>
+    <small>Supabase（無料枠DB）または GitHub リポジトリにIDごとのデータを保存して端末間で同期します。</small>
+    <div class=f><label>同期先<select id=scProvider onchange="SYNC_CFG.provider=this.value;saveSyncCfg(SYNC_CFG);R()"><option value=supabase ${isSb?'selected':''}>Supabase（おすすめ・無料枠DB）</option><option value=github ${!isSb?'selected':''}>GitHub リポジトリ</option></select></label></div>
+    ${isSb?`
+      <div class=f><label>Supabase Project URL<input id=scSbUrl value="${esc(SYNC_CFG.sbUrl)}" placeholder="https://xxxx.supabase.co" autocapitalize=off></label></div>
+      <div class=f><label>Supabase Anon Key（公開キー）<input id=scSbKey type=password value="${esc(SYNC_CFG.sbKey)}" placeholder="eyJhbGciOi..." autocomplete=off></label><label>テーブル名<input id=scSbTable value="${esc(SYNC_CFG.sbTable||'baito_sync')}" placeholder="baito_sync" autocapitalize=off></label></div>
+    `:`
+      <div class=f><label>所有者<input id=scOwner value="${esc(SYNC_CFG.owner)}" placeholder="tely0208d-dot" autocapitalize=off></label><label>リポジトリ<input id=scRepo value="${esc(SYNC_CFG.repo)}" placeholder="batik-sifit" autocapitalize=off></label></div>
+      <div class=f><label>ブランチ<input id=scBranch value="${esc(SYNC_CFG.branch)}" placeholder="main" autocapitalize=off></label></div>
+      <div class=f><label>GitHub Token<input id=scToken type=password value="${esc(SYNC_CFG.token)}" placeholder="github_pat_..." autocomplete=off></label></div>
+    `}
     <label style="display:flex;gap:6px;align-items:center;font-size:13px;margin:6px 0"><input type=checkbox id=scAutoPull ${SYNC_CFG.autoPull?'checked':''}> ログイン時に自動でクラウドから読み込む</label>
     <div class=f>
       <button type=button class=sub ${syncBusy?'disabled':''} onclick="saveSyncSettings()">設定を保存</button>
@@ -693,11 +766,15 @@ const def=()=>({jobs:[
 {id:'a',name:'バイトA（シフト割メモ）',color:'#3b6cf6',kind:'shift',wage:1200,night:true,brk:0,tpl:[{n:'早 16-22（平日・週末）',s:960,e:1320},{n:'中 18-23（金）',s:1080,e:1380},{n:'中 17-23（土・祝）',s:1020,e:1380},{n:'遅 19-ラスト(24時仮)',s:1140,e:1440}]},
 {id:'b',name:'バイトB（LINE＋食べログ）',color:'#e8590c',kind:'shift',wage:1200,night:true,brk:0,tpl:[{n:'10-24',s:600,e:1440},{n:'6-10',s:360,e:600},{n:'9-24',s:540,e:1440},{n:'9-閉店(翌4時)',s:540,e:1680}]},
 {id:'c',name:'塾',color:'#2f9e44',kind:'lesson',wage:1500,pay:'hour',len:50,gap:10}],shifts:[],auto:{}});
+
 function load(){let r;try{const x=localStorage.getItem(KEY);if(x)r=JSON.parse(x)}catch(e){}r=r||def();r.sch=r.sch||SD();if(!r.sch.terms)r.sch.terms=[{id:'t0',name:'日程1',start:r.sch.start,end:r.sch.end,week:r.sch.week||{}}];return r}
 function save(){if(!CURR_USER)return;const now=JSON.stringify(S);if(now!==LAST){const t=Date.now();if(t-LT>1200){UH.push(LAST);if(UH.length>60)UH.shift()}LT=t;RH=[];LAST=now}try{localStorage.setItem(KEY,now)}catch(e){}}
-let UH=[],RH=[],LT=0,S=def(),LAST=JSON.stringify(S),cur=new Date(),V='cal',sel=null,fj=null;cur=new Date(cur.getFullYear(),cur.getMonth(),1);
-const uid=()=>Math.random().toString(36).slice(2,9),tm=m=>P(Math.floor(m/60)%24)+':'+P(m%60),un=t=>{const[a,b]=t.split(':').map(Number);return a*60+b};
-const hr=m=>+(m/60).toFixed(1),ft=m=>tm(m)+(m>=1440?'(翌)':''),yen=n=>'¥'+Math.round(n).toLocaleString();
+
+let UH=[],RH=[],LT=0,S=def(),LAST=JSON.stringify(S),cur=new Date(),V='cal',sel=null,fj=null;
+cur=new Date(cur.getFullYear(),cur.getMonth(),1);
+
+const tm=m=>P(Math.floor(m/60)%24)+':'+P(m%60),un=t=>{if(!t||!t.includes(':'))return NaN;const[a,b]=t.split(':').map(Number);return a*60+b};
+const hr=m=>+(m/60).toFixed(1),ft=m=>tm(m)+(m>=1440?'(翌)':''),yen=n=>'¥'+Math.round(n||0).toLocaleString();
 const ds=(y,m,d)=>y+'-'+P(m+1)+'-'+P(d),di=s=>{const[y,m,d]=s.split('-').map(Number);return Math.floor(Date.UTC(y,m-1,d)/864e5)};
 const J=id=>S.jobs.find(j=>j.id===id),ov=(s,e,a,b)=>Math.max(0,Math.min(e,b)-Math.max(s,a));
 function calc(x){const r=calc0(x);if(x.tmp&&S.tmpOn!==false&&r.p>0)r.p=tmpPay(x);return r}
@@ -712,7 +789,7 @@ function sText(k){const s=S.sch;if(k in s.ov)return s.ov[k];const ts=(s.terms||[
 const sFmt=it=>it.map(i=>i.st==='x'?i.p+'休':i.st==='o'?'('+i.p+')':i.p).join('');
 function schTxt(k){const t=sText(k)||'',it=parseS(t),rest=t.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)).replace(/（/g,'(').replace(/）/g,')').replace(/\(\d\)|\d(休講|休)?/g,' ').replace(/\s+/g,' ').trim();return [it.length?sFmt(it):'',rest].filter(Boolean).join(' ')}
 function schChip(k){const s=schTxt(k);return s?`<span class=chip style="background:#868e96">学${esc(s)}</span>`:''}
-function sbusy(x){return parseS(sText(x.date)).some(i=>{if(i.st!=='n')return false;const t=S.sch.times[i.p-1];return x.s<t[1]+30&&t[0]<x.e+30})}
+function sbusy(x){return parseS(sText(x.date)).some(i=>{if(i.st!=='n')return false;const t=S.sch.times[i.p-1];return t&&x.s<t[1]+30&&t[0]<x.e+30})}
 function schBox(){const t=sText(sel),has=sel in S.sch.ov;return `<div class=card style="padding:10px"><b>学校</b> <small>${has?'（この日だけ変更中）':''}</small><div class=f><input id=sc value="${esc(t)}" placeholder="例 12345 / 2休講3 / (2)"></div><div class=f><button class=sub onclick="saveSc()">この日だけ保存</button><button class=sub onclick="noSc()">この日は授業なし</button>${has?'<button class=sub onclick="rstSc()">通常に戻す</button>':''}</div></div>`}
 function saveSc(){S.sch.ov[sel]=$('#sc').value.trim();lg(`時間割を変更 ${+sel.slice(5,7)}/${+sel.slice(8)}：${S.sch.ov[sel]||'なし'}`);save();R()}
 function noSc(){S.sch.ov[sel]='';lg(`授業なしに変更 ${+sel.slice(5,7)}/${+sel.slice(8)}`);save();R()}
@@ -723,7 +800,7 @@ for(let i=0;i<a.length;i++)for(let k=i+1;k<a.length&&a[k].a<a[i].b+360;k++){r[a[
 function monthData(){const pre=cur.getFullYear()+'-'+P(cur.getMonth()+1),t={};S.jobs.forEach(j=>t[j.id]={c:0,h:0,p:0,tp:0});
 S.shifts.filter(x=>x.date.startsWith(pre)).forEach(x=>{const c=calc(x);if(t[x.job]){t[x.job].c++;t[x.job].h+=c.h;t[x.job].p+=c.p;if(x.tmp)t[x.job].tp+=c.p}});return t}
 const mv=d=>{cur=new Date(cur.getFullYear(),cur.getMonth()+d,1);R()},nav=()=>`<div class=bar><button onclick="mv(-1)">‹</button><b>${cur.getFullYear()}年${cur.getMonth()+1}月</b><button onclick="mv(1)">›</button></div>`;
-function cal(){const y=cur.getFullYear(),m=cur.getMonth(),first=new Date(y,m,1).getDay(),n=new Date(y,m+1,0).getDate(),cf=conf();
+function cal(){const y=cur.getFullYear(),m=cur.getMonth(),first=new Date(y,m,1).getDay(),n=new Date(y,m+1,0).getDate();
 let h=`${stBanner()}<h2 class=pn style="margin:0 0 8px">${y}年${m+1}月 シフト表 <small style="font-weight:400">${asof()}</small></h2>`+nav()+'<div class=grid>'+WD.map(w=>`<i class=wd>${w}</i>`).join('');
 for(let i=0;i<first;i++)h+='<u></u>';
 for(let d=1;d<=n;d++){const k=ds(y,m,d);h+=`<div class="day${ovl(k)?' ol':''}" onclick="openDay('${k}')"><span class=dn>${d}</span>`+schChip(k)+evChips(k)+S.shifts.filter(x=>x.date===k&&fOk(x)).sort((a,b)=>a.s-b.s).map(x=>{const j=J(x.job)||{color:'#999'};return `<span class=chip style="background:${j.color}${x.tmp?';opacity:.6;outline:1px dashed #fff':''}${DM.has(x.id)?';opacity:.5;text-decoration:line-through;text-decoration-thickness:2px':''}">${x.tmp?'仮 ':''}${j.name?`<span class=cn>${esc(xlName(j))}</span>`:''}${x.n?x.n+'コマ':hr(x.s)+'-'+hr(x.e)}</span>`}).join('')+'</div>'}
@@ -731,6 +808,7 @@ const t=monthData(),tp=Object.values(t).reduce((a,b)=>a+b.p,0),th=Object.values(
 return h+`</div>${legend()}${dsec('st','🖨 印刷の表示・ファイル保存',stBox())}${dsec('tmp','仮のシフトの設定',tmpBox())}${dsec('memo','📝 メモ',memoBox2())}<div class=sum>${tt?'仮を含む合計':'今月の見込み'} <b>${yen(tp)}</b>${tt?`<br>確定分 <b>${yen(tp-tt)}</b> ＋ 仮 <b>${yen(tt)}</b>`:''}（${th.toFixed(1)}時間）${S.jobs.filter(j=>!FJ.size||FJ.has(j.id)).map(j=>t[j.id]&&t[j.id].c?`<br><span style="color:${j.color}">●</span> ${esc(xlName(j))}　${t[j.id].c}回 ${t[j.id].h.toFixed(1)}h <b>${yen(t[j.id].p)}</b>${t[j.id].tp?'（うち仮 '+yen(t[j.id].tp)+'）':''}`:'').join('')}<br>${goalBox(tp)}<small>日付をタップしてシフト追加。</small><br><button class="sub noprint" onclick="impOpen()" style="margin-top:6px">📋 貼り付けで一括入力</button> <button class="sub noprint" onclick="dlOpen()" style="margin-top:6px">🗑 まとめて消す</button> <button class="sub noprint" onclick="pr()" style="margin-top:6px">🖨 印刷 / PDFにする</button><br><small>開かない時はブラウザの共有メニューから「プリント」を選んでください。</small></div>`}
 function legend(){const pre=cur.getFullYear()+'-'+P(cur.getMonth()+1),xs=S.shifts.filter(x=>x.date.startsWith(pre)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.s-b.s),dt=c=>`<span class=dot style="background:${c};display:inline-block;vertical-align:middle"></span>`;
 return `<div class=lg>${S.jobs.filter(j=>S.shifts.some(x=>x.job===j.id&&x.date.startsWith(pre))&&(!FJ.size||FJ.has(j.id))).map(j=>`<span>${dt(j.color)} ${esc(xlName(j))}</span>`).join('')}<span>${dt('#868e96')} 学校</span><span style="color:var(--bad)">▢ 太い赤枠＝バイトの時間が重なる日</span></div>`+(xs.length?`<div class=po>`+xs.map(x=>{const j=J(x.job)||{name:'?'},d=new Date(x.date.replace(/-/g,'/'));return `<div class=pl>${+x.date.slice(8)}日(${WD[d.getDay()]}) ${esc(xlName(j))} ${ft(x.s)}〜${ft(x.e)}${x.n?'（'+x.n+'コマ）':''}</div>`}).join('')+'</div>':'')}
+
 let imp=null;
 function impOpen(){imp={t:'',y:cur.getFullYear(),rows:null,names:[],map:{}};R()}
 function parseBoard(t,y){const n=t.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)).replace(/：/g,':').replace(/[－―–〜~]/g,'-'),rows=[];let pend=null;
@@ -746,6 +824,7 @@ if(imp.rows.length)cur=new Date(+imp.rows[0].date.slice(0,4),+imp.rows[0].date.s
 function impSheet(){if(!imp)return'';const r=imp.rows;let pv='';
 if(r)pv=r.length?`<div class=card style="margin-top:10px"><b>${r.length}件のシフトを読み取りました</b><br><small>職場ごとに、どのバイトに入れるか確認してください</small>${imp.names.map((n,i)=>`<div class=f><label>${esc(n)}（${r.filter(x=>x.name===n).length}件）<select onchange="imp.map[imp.names[${i}]]=this.value"><option value=new ${imp.map[n]==='new'?'selected':''}>新規バイトとして作成</option>${S.jobs.map(j=>`<option value="${j.id}" ${imp.map[n]===j.id?'selected':''}>${esc(xlName(j))}</option>`).join('')}</select></label></div>`).join('')}<button class=pri onclick="impDo()">${r.length}件を取り込む</button></div>`:'<div class=warn style="margin-top:8px">読み取れるシフトがありませんでした</div>';
 return `<div class=ov onclick="if(event.target===this){imp=null;R()}"><div class=sh><h3 style="margin:0 0 8px">シフトボードから貼り付け</h3><small>シフトボードでコピーした文章をそのまま貼り付けてください。</small><textarea id=ipt rows=7 style="width:100%;margin-top:6px;padding:8px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font-size:14px" placeholder="10/04（日）08:30 - 18:00&#10;- プール" oninput="imp.t=this.value">${esc(imp.t)}</textarea><div class=f><label>年<input type=number id=iy value=${imp.y} oninput="imp.y=+this.value"></label></div><button class=pri onclick="impRead()">読み取る</button>${pv}${phHtml()}</div></div>`}
+
 let dl=null;
 const tdy=()=>{const n=new Date();return n.getFullYear()+'-'+P(n.getMonth()+1)+'-'+P(n.getDate())};
 function wageOf(j,d){d=(d||tdy()).slice(0,7);let w=j.wage;(j.wh||[]).slice().sort((a,b)=>a.from<b.from?-1:1).forEach(h=>{if(h.from<=d)w=h.w});return w}
@@ -758,8 +837,7 @@ function dlGo(type){if(dl.arm!==type){dl.arm=type;R();return}const ids=new Set(d
 function dlBtn(type,label){const n=dlSel(type).length,on=dl.arm===type;return `<button class=sub ${n?'':'disabled'} ${on?'style="background:var(--bad);color:#fff;border-color:var(--bad)"':''} onclick="dlGo('${type}')">${on?'本当に消す（'+n+'件）':label+'（'+n+'件）'}</button>`}
 function dlSheet(){if(!dl)return'';const r=dl.wd?wkRange(dl.wd):['',''],cs='style="padding:10px"';
 return `<div class=ov onclick="if(event.target===this){dl=null;R()}"><div class=sh><h3 style="margin:0 0 8px">シフトをまとめて消す</h3><div class=f><label>対象のバイト<select onchange="dl.j=this.value;dl.arm='';R()"><option value=all>すべて</option>${S.jobs.map(j=>`<option value="${j.id}" ${dl.j===j.id?'selected':''}>${esc(xlName(j))}</option>`).join('')}</select></label></div><div class=card ${cs}><b>1週間分</b><div class=f><label>この日を含む週（月〜日）<input type=date value="${dl.wd}" onchange="dl.wd=this.value;dl.arm='';R()"></label></div><small>${r[0].slice(5).replace('-','/')} 〜 ${r[1].slice(5).replace('-','/')}</small><br>${dlBtn('week','この週を消す')}</div><div class=card ${cs}><b>${cur.getMonth()+1}月分（表示中の月）</b><br>${dlBtn('month','この月を消す')}</div><div class=card ${cs}><b>すべて</b><br>${dlBtn('all','全部消す')}</div><small>消したシフトは元に戻せません。学校の時間割は消えません。</small></div></div>`}
-const CM=[['まとめて削除','shift rm --bulk'],['追加','shift add'],['削除','shift rm'],['貼り付け取り込み','shift import'],['写真から取り込み','shift photo'],['時給変更を削除','wage rm'],['時給変更','wage set'],['バイト削除','job rm'],['バイトを新規登録','job new'],['授業なし','school off'],['時間割','school set'],['実際の入金','paid set']];
-function cmdLine(m){const c=CM.find(x=>m.startsWith(x[0]));return c?`<span class=c>$ ${c[1]}</span> ${esc(m.slice(c[0].length).trim())}`:`<span class=c>$</span> ${esc(m)}`}
+
 let TB=['シフトターミナル　help でコマンド一覧'],cwd='',fdir='';
 const jn=id=>{const j=J(id);return j?xlName(j):''},tprompt=()=>(cwd&&J(cwd)?jn(cwd):fdir||'~')+'$';
 function findJ(n){n=(n||'').trim();if(!n)return null;return S.jobs.find(j=>xlName(j)===n||j.name===n)||S.jobs.find(j=>xlName(j).startsWith(n))}
@@ -791,6 +869,7 @@ S.jobs.forEach(q=>{const xs=S.shifts.filter(x=>x.job===q.id&&x.date.startsWith(p
 L.forEach((l,i)=>setTimeout(()=>{TB.push(l);R();if(i===L.length-1){const t=$('#tin');if(t)t.focus()}},400*(i+1)))}
 function termPanel(){return `<div class="logp noprint"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b>&gt;_ ターミナル</b><small>help で一覧</small></div><div id=tout style="max-height:240px;overflow:auto;font-size:12.5px;white-space:pre-wrap;word-break:break-all">${TB.map(esc).join('\n')}</div><div style="display:flex;gap:6px;margin-top:6px;align-items:center"><span class=c>${esc(tprompt())}</span><input id=tin onkeydown="if(event.key==='Enter')runCmd(this.value)" autocapitalize=off autocorrect=off spellcheck=false style="background:#0d1117;color:#e6edf3;border-color:#30363d;font:16px ui-monospace,Menlo,monospace;padding:6px"></div></div>`}
 function lg(m){S.log=S.log||[];const n=new Date();S.log.unshift({t:`${n.getMonth()+1}/${n.getDate()} ${P(n.getHours())}:${P(n.getMinutes())}`,m});if(S.log.length>200)S.log.length=200}
+
 let sampleFn=null;
 try{if(window.claude&&claude.use)claude.use('sample').then(f=>{sampleFn=f;if(imp)R()}).catch(()=>{})}catch(e){}
 async function phRead(inp){const f=inp.files&&inp.files[0];if(!f)return;
@@ -816,12 +895,14 @@ if(j.kind==='lesson'){let n=+p.n||1;if(i.e){const e=un(i.e);if(!isNaN(e)&&e>s)n=
 else{let e=un(i.e||p.et||'22:00');if(isNaN(e))return;if(e<=s)e+=1440;x.e=e}
 if(S.shifts.some(o=>o.date===date&&o.job===j.id&&o.s===x.s&&o.e===x.e)){dup++;return}S.shifts.push(x);add++});
 lg('写真から取り込み '+xlName(j)+' '+add+'件'+(dup?'（重複'+dup+'件はスキップ）':''));if(add)cur=new Date(imp.y,p.items.find(i=>i.ok).m-1,1);imp=null;save();V='cal';R()}
+
 const asof=()=>{const n=new Date();return '（'+(n.getMonth()+1)+'月'+n.getDate()+'日時点）'};
 function ovl(k){const xs=S.shifts.filter(x=>x.date===k);return xs.some((a,i)=>xs.some((b,j)=>j>i&&a.job!==b.job&&a.s<b.e&&b.s<a.e))}
 function setMemoH(){const ed=$('#memoEd');if(!ed)return;const h=san(ed.innerHTML);S.memoH=S.memoH||{};S.memoH[gk()]=h;const q=document.querySelector('.pmt');if(q)q.innerHTML=h;save()}
 function mfmt(c,v){const ed=$('#memoEd');if(!ed)return;ed.focus();try{document.execCommand('styleWithCSS',false,false)}catch(e){}if(c==='hilite'){if(!document.execCommand('hiliteColor',false,v))document.execCommand('backColor',false,v)}else document.execCommand(c,false,v||null);setMemoH()}
 function memoBox2(){const k=gk(),btn=(t,f,s)=>`<button class=sub onpointerdown="event.preventDefault()" onclick="${f}" style="padding:5px 9px;${s||''}">${t}</button>`;
 return `<div class=noprint style="margin-top:10px"><b>📝 メモ（この月の印刷に入ります）</b><div class=f style="gap:4px;margin:6px 0">`+btn('B',"mfmt('bold')",'font-weight:700')+btn('U',"mfmt('underline')",'text-decoration:underline')+btn('I',"mfmt('italic')",'font-style:italic')+btn('S',"mfmt('strikeThrough')",'text-decoration:line-through')+btn('●',"mfmt('foreColor','#d9230f')",'color:#d9230f')+btn('●',"mfmt('foreColor','#1f5fd6')",'color:#1f5fd6')+btn('●',"mfmt('foreColor','#2b8a3e')",'color:#2b8a3e')+btn('蛍光',"mfmt('hilite','#fff176')",'background:#fff176;color:#000')+btn('大',"mfmt('fontSize','5')")+btn('小',"mfmt('fontSize','2')")+btn('・リスト',"mfmt('insertUnorderedList')")+btn('✕書式',"mfmt('removeFormat')")+`</div><div id=memoEd contenteditable=true oninput="setMemoH()" onpaste="event.preventDefault();document.execCommand('insertText',false,(event.clipboardData||window.clipboardData).getData('text'))" style="min-height:70px;padding:8px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--tx);font-size:16px;line-height:1.5;outline:none">${memoHtml(k)}</div><small>文字を選んでからボタンを押すと、そこだけ変わります。</small></div>`}
+
 const stKey=()=>cur.getFullYear()+'-'+P(cur.getMonth()+1);
 function stGet(){return (S.stat||{})[stKey()]||'draft'}
 function setSt(v){S.stat=S.stat||{};S.stat[stKey()]=v;lg('印刷の表示を'+STL[v]+'に変更');save();R();if(v==='fixed'&&S.autoSave!==false)saveFile()}
@@ -830,12 +911,14 @@ function stBox(){const s=stGet(),on='background:var(--ac);color:#fff;border-colo
 function fitp(){document.documentElement.classList.toggle('fitp',window.innerWidth<760)}
 function pr(){document.documentElement.classList.remove('pyr');document.documentElement.classList.remove('pms');fitp();window.print()}
 fitp();addEventListener('resize',fitp);addEventListener('beforeprint',fitp);
+
 function printSheet(){const y=cur.getFullYear(),m=cur.getMonth(),n=new Date(y,m+1,0).getDate(),f0=new Date(y,m,1).getDay(),rows=Math.ceil((f0+n)/7),pre=y+'-'+P(m+1),t=monthData();let tp=0,th=0,tt=0;Object.values(t).forEach(v=>{tp+=v.p;th+=v.h;tt+=v.tp});
 let g=WD.map(w=>`<div class=pw>${w}</div>`).join('');for(let i=0;i<f0;i++)g+='<div class=pc></div>';
 for(let d=1;d<=n;d++){const k=ds(y,m,d),sc=schTxt(k),dw=new Date(y,m,d).getDay(),xs=S.shifts.filter(x=>x.date===k).sort((a,b)=>a.s-b.s);
 g+=`<div class="pc${ovl(k)?' po2':''}"><b class="pd${dw===0?' su':dw===6?' sa':''}">${d}</b>`+xs.map(x=>{const j=J(x.job)||{color:'#999'};return `<div class=pk style="border-left:3px ${x.tmp?'dotted':'solid'} ${j.color}"><b>${j.name?esc(xlName(j)):'?'}</b><br>${x.tmp?'(仮) ':''}${x.n?tm(x.s)+' '+x.n+'コマ':tm(x.s)+'-'+tm(x.e)}</div>`}).join('')+(sc.length?`<div class=pk style="border-left:3px solid #868e96">学校 ${esc(sc)}</div>`:'')+evPk(k)+'</div>'}
 const xs=S.shifts.filter(x=>x.date.startsWith(pre)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.s-b.s),jl=S.jobs.filter(j=>t[j.id]&&t[j.id].c).map(j=>esc(xlName(j))+' '+yen(t[j.id].p)).join('　／　');
 return `<div class="ps mo"><div class="pbn${stGet()==='fixed'?'':stGet()==='semi'?' sm':' dr'}">【${STL[stGet()]}】${stGet()==='fixed'?'':stGet()==='semi'?' 一部変更の可能性があります':' 変更になる場合があります'}</div><div class=pt><span class=pmo>${m+1}月</span><small>${y}年 シフト表　${asof()}</small></div><div class=pg style="grid-template-rows:auto repeat(${rows},22mm)">${g}</div><div class=psm>${S.jobs.filter(j=>t[j.id]&&t[j.id].c).map(j=>`<span style="color:${j.color}">●</span>${esc(xlName(j))}`).join('　')}　<span style="color:#868e96">●</span>学校　<span style="color:#d00">□</span>赤い太枠＝バイトの時間が重なる日<br><b>今月の見込み ${yen(tp)}</b>${tt?'（確定 '+yen(tp-tt)+' ＋ 仮 '+yen(tt)+'）':''}（${th.toFixed(1)}時間）${goalTxt(tp)}${jl?'　'+jl:''}</div><div class=pls>${[xs.filter(x=>+x.date.slice(8)<=15),xs.filter(x=>+x.date.slice(8)>15)].map(h=>`<div>${h.map(x=>{const j=J(x.job)||{};return `<div>${+x.date.slice(8)}日(${WD[new Date(y,m,+x.date.slice(8)).getDay()]}) ${j.name?esc(xlName(j)):'?'} ${tm(x.s)}-${tm(x.e)}${x.n?' '+x.n+'コマ':''}${x.tmp?' (仮)':''}</div>`}).join('')}</div>`).join('')}</div><div class=pmm><b>メモ</b><div class=pmt>${memoHtml(pre)}</div></div></div>`}
+
 function setBr(id,v){const x=S.shifts.find(o=>o.id===id),j=x&&J(x.job);if(!x||!j)return;const b=Math.max(0,+v||0);if(b===(+j.brk||0))delete x.br;else x.br=b;lg('休憩を変更 '+(+x.date.slice(5,7))+'/'+(+x.date.slice(8))+' '+xlName(j)+' '+b+'分');save();R()}
 const gk=()=>cur.getFullYear()+'-'+P(cur.getMonth()+1);
 function goalTxt(tp){const g=+(S.goal||{})[gk()]||0;return g?'　目標 '+yen(g)+'（'+Math.round(tp/g*100)+'%）':''}
@@ -849,6 +932,7 @@ function tmpOff(sc){const pre=gk();let n=0;S.shifts.forEach(x=>{if(x.tmp&&(sc===
 function tmpDel(){if(!tArm){tArm=1;R();return}const pre=gk(),n=S.shifts.filter(x=>x.tmp&&x.date.startsWith(pre)).length;S.shifts=S.shifts.filter(x=>!(x.tmp&&x.date.startsWith(pre)));tArm=0;lg('削除 仮のシフト '+n+'件');save();R()}
 function tmpJobs(){const pre=gk();return S.jobs.map(j=>{const a=S.shifts.filter(x=>x.tmp&&x.job===j.id),m=a.filter(x=>x.date.startsWith(pre));return a.length?`<div class=f style="align-items:center"><span style="flex:1;min-width:100px"><span style="color:${j.color}">●</span> ${esc(xlName(j))}</span><button class=sub ${m.length?'':'disabled'} onclick="tmpJob('${j.id}','month')">この月 ${m.length}件を確定</button><button class=sub onclick="tmpJob('${j.id}','all')">全期間 ${a.length}件を確定</button></div>`:''}).join('')}
 function tmpJob(id,sc){const pre=gk();let n=0;S.shifts.forEach(x=>{if(x.tmp&&x.job===id&&(sc==='all'||x.date.startsWith(pre))){delete x.tmp;n++}});tArm=0;lg('仮を確定 '+xlName(J(id))+' '+n+'件'+(sc==='all'?'（全期間）':''));save();R()}
+
 function san(h){const d=document.createElement('div');d.innerHTML=h;const OK={B:1,I:1,U:1,S:1,STRIKE:1,STRONG:1,EM:1,DIV:1,P:1,BR:1,UL:1,OL:1,LI:1,SPAN:1,FONT:1};
 (function w(n){[...n.childNodes].forEach(c=>{if(c.nodeType===3)return;if(c.nodeType!==1||!OK[c.tagName]){c.remove();return}
 [...c.attributes].forEach(a=>{const k=a.name;if(k==='color'&&c.tagName==='FONT'&&/^#?[\w(),.% ]+$/.test(a.value))return;if(k==='size'&&c.tagName==='FONT'&&/^[1-7]$/.test(a.value))return;
@@ -856,6 +940,11 @@ if(k==='style'){const ok=a.value.split(';').map(s=>s.trim()).filter(s=>/^(color|
 function memoHtml(k){return S.memoH&&S.memoH[k]!=null?san(S.memoH[k]):esc((S.memo||{})[k]||'').replace(/\n/g,'<br>')}
 const STL={draft:'未確定',semi:'仮確定',fixed:'確定'};
 const docTitle=()=>cur.getFullYear()+'年'+(cur.getMonth()+1)+'月_'+STL[stGet()];
+
+let incY=new Date().getFullYear();
+const ymov=d=>{incY+=d;R()};
+const xlName=j=>j.xl||({a:'しらこばと',b:'ララテラス',c:'塾'})[j.id]||j.name;
+
 function yearFull(y){const t={},td=tdy();S.jobs.forEach(j=>t[j.id]=Array.from({length:12},()=>({p:0,h:0,c:0,tp:0,dn:0})));S.shifts.forEach(x=>{if(+x.date.slice(0,4)!==y||!t[x.job])return;const c=calc(x),o=t[x.job][+x.date.slice(5,7)-1];o.p+=c.p;o.h+=c.h;o.c++;if(x.tmp)o.tp+=c.p;if(x.date<=td)o.dn+=c.p});return t}
 function prYear(){const h=document.documentElement;h.classList.remove('pms');h.classList.add('pyr');document.title=incY+'年_収入決算';window.print();setTimeout(()=>{h.classList.remove('pyr');document.title=docTitle()},4000)}
 addEventListener('afterprint',()=>{document.documentElement.classList.remove('pyr');document.documentElement.classList.remove('pms');document.title=docTitle()});
@@ -865,18 +954,24 @@ const hasA=ma.some(v=>v!=null),wm=mp.filter(v=>v>0),avg=wm.length?tot/wm.length:
 let rows='';for(let i=0;i<12;i++){const d=ma[i]!=null?ma[i]-mp[i]:0;rows+=`<tr><td>${i+1}月</td>${jobs.map(j=>`<td>${t[j.id][i].p?num(t[j.id][i].p):''}</td>`).join('')}<td><b>${mp[i]?num(mp[i]):''}</b></td><td>${mh[i]?mh[i].toFixed(1):''}</td><td>${mc[i]||''}</td>${hasA?`<td>${ma[i]!=null?num(ma[i]):''}</td><td>${ma[i]!=null?(d>0?'+':'')+num(d):''}</td>`:''}</tr>`}
 const aT=ma.reduce((s,v)=>s+(v||0),0),aE=mp.reduce((s,v,i)=>s+(ma[i]!=null?v:0),0);
 return `<div class="ps yr"><div class=pt><span class=pmo>${y}年</span><small>収入決算　${asof()}</small></div><div class=yk><div>年間合計（見込み）<br><b>${yen(tot)}</b>${tp?`<br><small>うち仮 ${yen(tp)}</small>`:''}</div><div>今日までの合計<br><b>${yen(dn)}</b></div><div>月平均（収入のある月）<br><b>${yen(avg)}</b></div><div>最高の月<br><b>${tot?(bi+1)+'月 '+yen(mp[bi]):'—'}</b></div></div><div class=yk><div>総労働時間<br><b>${hrs.toFixed(1)}h</b></div><div>シフト回数<br><b>${cnt}回</b></div><div>1回あたり平均<br><b>${cnt?yen(tot/cnt):'—'}</b></div><div>時給換算<br><b>${hrs?yen(tot/hrs):'—'}</b></div></div><div class=yk><div style="flex:3">限度 ${yen(lim)}　${tot>lim?'超過':'残り'} <b>${yen(Math.abs(lim-tot))}</b>（${Math.round(tot/lim*100)}%）<div class=ybar><i style="width:${Math.min(100,tot/lim*100)}%"></i></div></div>${hasA?`<div style="flex:2">実際の入金 <b>${yen(aT)}</b><br><small>見込みとの差 ${aT-aE>0?'+':''}${yen(aT-aE)}</small></div>`:''}</div><table class=yt><tr><th>月</th>${jobs.map(j=>`<th>${esc(xlName(j))}</th>`).join('')}<th>合計</th><th>時間</th><th>回数</th>${hasA?'<th>実際入金</th><th>差額</th>':''}</tr>${rows}<tr><th>合計</th>${jobs.map(j=>`<th style="text-align:right">${num(jt(j))}</th>`).join('')}<th style="text-align:right">${num(tot)}</th><th style="text-align:right">${hrs.toFixed(1)}</th><th style="text-align:right">${cnt}</th>${hasA?`<th style="text-align:right">${num(aT)}</th><th style="text-align:right">${num(aT-aE)}</th>`:''}</tr><tr><td>割合</td>${jobs.map(j=>`<td>${tot?Math.round(jt(j)/tot*100):0}%</td>`).join('')}<td>100%</td><td></td><td></td>${hasA?'<td></td><td></td>':''}</tr></table><div style="font-size:9px">※金額は時給・交通費・深夜割増・休憩を反映した見込みです（今日以降の予定と仮のシフトを含みます）。</div></div>`}
+
+function inc2(){
+  const y=incY,t=yearFull(y),lim=+S.limit||1230000;
+  let tot=0,hrs=0,cnt=0,dn=0;
+  S.jobs.forEach(j=>t[j.id].forEach(o=>{tot+=o.p;hrs+=o.h;cnt+=o.c;dn+=o.dn}));
+  const pct=lim?Math.min(100,Math.round(tot/lim*100)):0;
+  return `<div class=card><div class=bar><button onclick="ymov(-1)">‹</button><b>${y}年 年間見込み</b><button onclick="ymov(1)">›</button></div>
+  <div class=f><label>年収の目安・限度(円)<input type=number step=10000 value=${lim} onchange="S.limit=+this.value||1230000;save();R()"></label></div>
+  <div style="margin:6px 0">年間見込み <b>${yen(tot)}</b>（今日まで <b>${yen(dn)}</b>）／ ${hrs.toFixed(1)}h ／ ${cnt}回<br>限度 ${yen(lim)} に対して <b>${pct}%</b>（${tot>lim?'超過 ':'残り '}<b>${yen(Math.abs(lim-tot))}</b>）</div>
+  <div style="height:8px;background:var(--bd);border-radius:4px;margin:6px 0"><div style="height:8px;width:${pct}%;background:${tot>lim?'var(--bad)':'var(--ac)'};border-radius:4px"></div></div>
+  <button class=pri onclick="prYear()">🖨 年間決算を印刷 / PDFにする</button></div>`;
+}
+
 function setTmpOn(v){S.tmpOn=v;lg('仮の概算 '+(v?'オン':'オフ'));save();R()}
 function setTmpAmt(v){S.tmpAmt=Math.max(0,+v||9500);lg('仮の概算額 '+yen(S.tmpAmt));save();R()}
-let DLN=null,CSVBOX='';
+let DLN=null;
 try{if(window.claude&&claude.use)claude.use('downloads').then(x=>{DLN=x}).catch(()=>{})}catch(e){}
-function fbSave(fn,csv){const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});let f=null;try{f=new File([blob],fn,{type:'text/csv'})}catch(e){}
-const anchor=()=>{try{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fn;document.body.appendChild(a);a.click();a.remove();saveMsg='ダウンロードを開始しました。ダウンロード一覧を確認してください。保存されない場合は、下の文字をコピーしてください'}catch(e){saveMsg='自動保存できなかったため、下の文字をコピーしてください'}};
-if(f&&navigator.share&&navigator.canShare&&navigator.canShare({files:[f]}))return navigator.share({files:[f],title:fn}).then(()=>{saveMsg='共有画面を開きました。「ファイルに保存」を選ぶと保存できます'}).catch(e=>{if(e&&e.name==='AbortError')saveMsg='保存をキャンセルしました';else anchor()});
-anchor();return Promise.resolve()}
 let saveMsg='';
-function csvOf(y,m){const pre=y+'-'+P(m+1),q=s=>'"'+String(s).replace(/"/g,'""')+'"',xs=S.shifts.filter(x=>x.date.startsWith(pre)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.s-b.s),L=[[y+'年'+(m+1)+'月 シフト表（'+STL[stGet()]+'）',asof()].map(q).join(','),['日付','曜日','バイト','開始','終了','コマ数','休憩(分)','状態','金額(円)'].map(q).join(',')],bj={};let tot=0;
-xs.forEach(x=>{const j=J(x.job)||{},r=calc(x),br=x.br!=null?x.br:(j.kind==='lesson'?0:+j.brk||0),nm=xlName(j);tot+=r.p;bj[nm]=(bj[nm]||0)+r.p;L.push([x.date,WD[new Date(x.date.replace(/-/g,'/')).getDay()],nm,ft(x.s),ft(x.e),x.n||'',br,x.tmp?'仮':'確定',Math.round(r.p)].map(q).join(','))});
-L.push('');Object.keys(bj).forEach(k=>L.push(['','','小計 '+k,'','','','','',Math.round(bj[k])].map(q).join(',')));L.push(['','','合計','','','','','',Math.round(tot)].map(q).join(','));return '\ufeff'+L.join('\r\n')}
 let PDFB=null;
 async function pdfBlob(){const src=document.querySelector('.ps.mo');if(!src||!window.html2canvas||!window.jspdf)throw{code:'no_lib'};
 if(!document.getElementById('pdfcss')){let css='';try{for(const sh of document.styleSheets)for(const r of sh.cssRules){if(r.media&&/print/.test(r.media.mediaText)){for(const q of r.cssRules){if(q.selectorText&&!/html|body|#app|:root|^\*/.test(q.selectorText))css+=q.selectorText.split(',').map(s=>'.pdfhost '+s.trim()).join(',')+'{'+q.style.cssText+'}'}}}}catch(e){}
@@ -892,6 +987,7 @@ function pdfOpen(){if(PDFB)window.open(URL.createObjectURL(PDFB.blob),'_blank')}
 function pdfDl(){if(!PDFB)return;const a=document.createElement('a');a.href=URL.createObjectURL(PDFB.blob);a.download=PDFB.fn;document.body.appendChild(a);a.click();a.remove()}
 function csvBox(){return PDFB?`<div style="margin-top:6px"><small>PDFができました：${esc(PDFB.fn)}</small><div class=f><button class=sub onclick="pdfShare()">共有／ファイルに保存</button><button class=sub onclick="pdfOpen()">PDFを開く</button><button class=sub onclick="pdfDl()">ダウンロード</button></div></div>`:''}
 function saveUI(){return `<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin-top:6px"><input type=checkbox style="width:auto" ${S.autoSave!==false?'checked':''} onchange="S.autoSave=this.checked;save();R()"> 「確定」にしたとき、自動でファイル保存を開始する</label><button class=sub style="margin-top:6px" onclick="saveFile()">💾 今すぐ保存（PDF）</button> <small>${saveMsg}</small>${csvBox()}`}
+
 const FJ=new Set();
 function fOk(x){return !FJ.size||FJ.has(x.job)}
 function togF(id,on){if(on)FJ.add(id);else FJ.delete(id);R()}
@@ -909,6 +1005,7 @@ let aT=0,aE=0,hasA=false;S.jobs.forEach(j=>{const a=(S.act||{})[y+'-'+j.id];if(a
 const xs=S.shifts.filter(x=>x.date.startsWith(d.pre)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.s-b.s),li=x=>{const j=J(x.job)||{},r=calc(x);return `<div>${+x.date.slice(8)}日(${WD[new Date(y,m,+x.date.slice(8)).getDay()]}) ${j.name?esc(xlName(j)):'?'} ${x.n?tm(x.s)+' '+x.n+'コマ':tm(x.s)+'-'+tm(x.e)}${x.tmp?' (仮)':''} <span style="float:right">${num(r.p)}</span></div>`};
 const rows=jobs.map(j=>{const o=d.t[j.id],w=wageOf(j,d.pre+'-15');return `<tr><td>${esc(xlName(j))}</td><td>${j.kind==='lesson'&&j.pay==='lesson'?num(w)+'/コマ':num(w)+'/h'}</td><td>${o.c}</td><td>${o.h.toFixed(1)}</td><td>${num(o.tr)}</td><td>${num(o.p-o.tp)}</td><td>${num(o.tp)}</td><td><b>${num(o.p)}</b></td><td>${T.p?Math.round(o.p/T.p*100):0}%</td></tr>`}).join('');
 return `<div class="ps ms"><div class="pbn${st==='fixed'?'':st==='semi'?' sm':' dr'}">【${STL[st]}】</div><div class=pt><span class=pmo>${m+1}月</span><small>${y}年 収入決算　${asof()}</small></div><div class=yk><div>合計（見込み）<br><b>${yen(T.p)}</b></div><div>確定分<br><b>${yen(T.p-T.tp)}</b></div><div>仮の分<br><b>${yen(T.tp)}</b></div><div>${g?'目標 '+yen(g)+'<br><b>'+Math.round(T.p/g*100)+'%</b>':'目標<br><b>未設定</b>'}</div></div><div class=yk><div>出勤日数<br><b>${d.days}日</b></div><div>シフト回数<br><b>${T.c}回</b></div><div>総労働時間<br><b>${T.h.toFixed(1)}h</b></div><div>時給換算<br><b>${T.h?yen(T.p/T.h):'—'}</b></div><div>1日平均<br><b>${d.days?yen(T.p/d.days):'—'}</b></div></div><div class=yk><div>${PT.p?'前月 '+yen(PT.p)+'　前月比 <b>'+(T.p-PT.p>=0?'+':'')+yen(T.p-PT.p)+'</b>':'前月のデータはありません'}</div>${hasA?`<div>実際の入金 <b>${yen(aT)}</b>　見込みとの差 ${aT-aE>=0?'+':''}${yen(aT-aE)}</div>`:''}</div><table class=yt><tr><th>バイト</th><th>時給</th><th>回数</th><th>時間</th><th>交通費</th><th>確定分</th><th>仮</th><th>合計</th><th>割合</th></tr>${rows}<tr><th>合計</th><th></th><th style="text-align:right">${T.c}</th><th style="text-align:right">${T.h.toFixed(1)}</th><th style="text-align:right">${num(T.tr)}</th><th style="text-align:right">${num(T.p-T.tp)}</th><th style="text-align:right">${num(T.tp)}</th><th style="text-align:right">${num(T.p)}</th><th></th></tr></table><div style="font-weight:700;font-size:10px">日別の内訳</div><div class=pls>${[xs.filter(x=>+x.date.slice(8)<=15),xs.filter(x=>+x.date.slice(8)>15)].map(h=>`<div>${h.map(li).join('')}</div>`).join('')}</div><div class=pmm><b>メモ</b><div class=pmt>${memoHtml(d.pre)}</div></div></div>`}
+
 let DM=new Set();
 const VER=48;
 function undo(){if(Date.now()-ubSupp<500||!UH.length)return;RH.push(LAST);LAST=UH.pop();S=JSON.parse(LAST);LT=0;try{localStorage.setItem(KEY,LAST)}catch(e){}DM.clear();PS.clear();R()}
@@ -921,11 +1018,13 @@ function ubUp(e){clearTimeout(ubT);if(ubD&&ubD.drag){try{localStorage.setItem('b
 function ubReset(){UP=null;try{localStorage.removeItem('baito-undo-pos')}catch(_){}ubSupp=Date.now();R()}
 function undoBar(){const pos=UP?`left:${Math.max(0,Math.min(UP.x,innerWidth-240))}px;top:${Math.max(0,Math.min(UP.y,innerHeight-52))}px`:'left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom,0px))';
 return `<div class=noprint title="長押しで移動" onpointerdown="ubDown(event)" onpointermove="ubMove(event)" onpointerup="ubUp(event)" onpointercancel="ubUp(event)" style="position:fixed;${pos};z-index:20;display:flex;gap:8px;align-items:center;background:var(--card);border:1px solid var(--bd);border-radius:24px;padding:6px 10px;box-shadow:0 2px 10px #0003;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none"><span style="color:var(--mu);font-size:16px">⠿</span><button class=sub ${UH.length?'':'disabled'} onclick="undo()">↩ 元に戻す${UH.length?'（'+UH.length+'）':''}</button><button class=sub ${RH.length?'':'disabled'} onclick="redo()">↪ やり直す</button>${UP?'<button class=sub title="位置を戻す" onclick="ubReset()">↺</button>':''}</div>`}
+
 function evChips(k){return (S.events||[]).filter(e=>e.date===k).map(e=>`<span class=chip style="background:#7048e8">♪ ${esc(e.title)}${e.s!=null?' '+tm(e.s):''}</span>`).join('')}
 function evPk(k){return (S.events||[]).filter(e=>e.date===k).map(e=>`<div class=pk style="border-left:3px solid #7048e8"><b>予定</b><br>${esc(e.title)}${e.s!=null?' '+tm(e.s)+(e.e!=null?'-'+tm(e.e):''):''}</div>`).join('')}
 function evBox(){const xs=(S.events||[]).filter(e=>e.date===sel).sort((a,b)=>(a.s||0)-(b.s||0));return `<div class=card style="padding:10px"><b>自分の予定</b>`+xs.map(e=>`<div class=row><span class=dot style="background:#7048e8"></span><span>${esc(e.title)}<br><small>${e.s!=null?tm(e.s)+(e.e!=null?'〜'+tm(e.e):''):'時間なし'}</small></span><button class=sub onclick="delEv('${e.id}')">削除</button></div>`).join('')+`<div class=f><input id=evt placeholder="予定の名前（例：病院・友達と食事）"></div><div class=f><label>開始<input type=time id=evs></label><label>終了<input type=time id=eve></label></div><button class=sub onclick="addEv()">予定を追加</button></div>`}
 function addEv(){const t=($('#evt').value||'').trim();if(!t)return;const s=un($('#evs').value),e=un($('#eve').value);S.events=S.events||[];S.events.push({id:uid(),date:sel,title:t,s:isNaN(s)?null:s,e:isNaN(e)?null:e});lg('予定を追加 '+t);save();R()}
 function delEv(id){S.events=(S.events||[]).filter(e=>e.id!==id);lg('予定を削除');save();R()}
+
 const OP=new Set(['sh']);
 function togOP(k,o){if(o)OP.add(k);else OP.delete(k)}
 function dsec(k,title,html){if(!html)return'';return `<details ${OP.has(k)?'open':''} ontoggle="togOP('${k}',this.open)" style="margin:8px 0;border:1px solid var(--bd);border-radius:10px;padding:6px 10px;background:var(--card)"><summary style="font-weight:700;cursor:pointer;padding:4px 0">${title}</summary>${html}</details>`}
@@ -944,9 +1043,11 @@ else if(k==='ae'){if(!v){if(x.as!=null)x.ae=x.e}else{const s0=x.as!=null?x.as:x.
 else if(k==='an'){if(v==='')delete x.an;else x.an=Math.max(0,+v)}
 else if(k==='clr'){delete x.as;delete x.ae;delete x.an}
 lg('シフトを編集 '+(+x.date.slice(5,7))+'/'+(+x.date.slice(8))+' '+xlName(J(x.job)));save();R()}
+
 function addTerm(){const s=S.sch,l=s.terms[s.terms.length-1],f=d=>d.getFullYear()+'-'+P(d.getMonth()+1)+'-'+P(d.getDate()),st=l?new Date(l.end.replace(/-/g,'/')):new Date();if(l)st.setDate(st.getDate()+1);const en=new Date(st);en.setDate(en.getDate()+90);s.terms.push({id:uid(),name:'新しい日程',start:f(st),end:f(en),week:{}});lg('時間割の日程を追加');save();R()}
 function delTerm(i){S.sch.terms.splice(i,1);lg('時間割の日程を削除');save();R()}
 function sch2(){const s=S.sch;return s.terms.map((t,i)=>`<div class=card><details ${OP.has('t'+i)?'open':''} ontoggle="togOP('t${i}',this.open)"><summary style="font-weight:700;cursor:pointer;padding:4px 0">${esc(t.name||'日程')}　<small>${t.start}〜${t.end}</small></summary><div class=f><input value="${esc(t.name||'日程')}" oninput="S.sch.terms[${i}].name=this.value;save()"><button class=sub onclick="delTerm(${i})">この日程を削除</button></div><div class=f><label>開始<input type=date value="${t.start}" oninput="S.sch.terms[${i}].start=this.value;save()"></label><label>終了<input type=date value="${t.end}" oninput="S.sch.terms[${i}].end=this.value;save()"></label></div><small>書き方：12345＝1〜5限／23＝2〜3限／2休講3＝2限が休講／(2)＝行かなくてOK</small>`+[1,2,3,4,5,6].map(d=>`<div class=f><label>${WD[d]}曜<input value="${esc((t.week||{})[d]||'')}" placeholder="例 12345" oninput="(S.sch.terms[${i}].week=S.sch.terms[${i}].week||{})[${d}]=this.value;save()"></label></div>`).join('')+`</details></div>`).join('')+`<button class=pri onclick="addTerm()">＋ 新しい日程（時間割）を追加</button><div class=card style="margin-top:10px"><b>時限の時間</b>`+s.times.map((t,i)=>`<div class=f><label>${i+1}限 開始<input type=time value="${tm(t[0])}" oninput="tt(${i},0,this.value)"></label><label>終了<input type=time value="${tm(t[1])}" oninput="tt(${i},1,this.value)"></label></div>`).join('')+`</div><small>期間が重なるときは、開始日があとの日程が使われます。祝日などは、カレンダーの日付をタップして「この日は授業なし」。</small>`}
+
 const PS=new Map();
 function setS3(id,v){const x=S.shifts.find(o=>o.id===id);if(!x)return;DM.delete(id);PS.delete(id);if(v==='del')DM.add(id);else if(v!==(x.tmp?'tmp':'fix'))PS.set(id,v);R()}
 function stagedN(){return S.shifts.filter(x=>DM.has(x.id)||PS.has(x.id)).length}
@@ -956,6 +1057,7 @@ function shiftList2(){const pre=gk(),all=S.shifts.filter(x=>x.date.startsWith(pr
 const xs=S.onlyTmp?all.filter(x=>x.tmp):all,nd=all.filter(x=>DM.has(x.id)).length;
 return `<div class=noprint><b>シフト一覧</b><label style="float:right;font-size:12px"><input type=checkbox style="width:auto" ${S.onlyTmp?'checked':''} onchange="S.onlyTmp=this.checked;save();R()"> 仮だけ表示</label><div style="margin-top:6px">`+xs.map(x=>{const j=J(x.job)||{name:'?',color:'#999'},c=calc(x),d=new Date(x.date.replace(/-/g,'/')),st=DM.has(x.id)?'del':PS.has(x.id)?PS.get(x.id):x.tmp?'tmp':'fix',rb=(v,l)=>`<label style="font-size:13px;white-space:nowrap;margin-left:8px"><input type=radio name="r${x.id}" style="width:auto" ${st===v?'checked':''} onchange="setS3('${x.id}','${v}')">${l}</label>`;
 return `<div class=row style="flex-wrap:wrap;${PS.has(x.id)||DM.has(x.id)?'outline:2px dashed var(--ac);outline-offset:-2px;':''}${st==='tmp'?'background:rgba(255,200,0,.14)':st==='del'?'background:rgba(229,72,77,.12);text-decoration:line-through':''}"><span class=dot style="background:${j.color}"></span><span><b>${+x.date.slice(8)}日(${WD[d.getDay()]})</b> ${esc(xlName(j))}<br><small>${x.n?tm(x.s)+' '+x.n+'コマ':ft(x.s)+'〜'+ft(x.e)} ・ ${yen(c.p)}</small></span><span style="width:100%;text-align:right"><button class=sub style="padding:2px 8px;font-size:12px;float:left" onclick="ed='${x.id}';openDay('${x.date}')">編集</button>${rb('fix','確定')}${rb('tmp','仮')}${rb('del','消去')}</span></div>`}).join('')+`</div>${(sn=>sn?`<div style="position:sticky;bottom:0;background:var(--bg);padding:6px 0"><button class=pri onclick="applyAll()">この変更を確定する（${sn}件${nd?'・うち削除'+nd+'件':''}）</button><button class=sub style="width:100%;margin-top:6px" onclick="cancelStage()">変更を取り消す</button></div>`:'')(stagedN())}</div>`}
+
 function setJT(id,v){const j=J(id);if(!j)return;j.tmpAmt=+v>0?+v:0;lg('仮の概算額 '+xlName(j)+' '+(j.tmpAmt?yen(j.tmpAmt):'全体の設定'));save();R()}
 function setTmpMulti(v){S.tmpMulti=Math.max(0,+v||5000);lg('複数の仮の日の概算額 '+yen(S.tmpMulti));save();R()}
 let dArm=0;
@@ -978,6 +1080,7 @@ function addS(){const j=J(fj),s=un($('#fs').value);if(isNaN(s))return;const x={i
 if(j.kind==='lesson'){x.n=+$('#fn').value||1;x.e=s+x.n*j.len+(x.n-1)*j.gap}else{let e=un($('#fe').value);if(isNaN(e))return;if(e<=s)e+=1440;x.e=e;const bv=Math.max(0,+$('#fb').value||0);if(bv!==(+j.brk||0))x.br=bv}
 if($('#ftm')&&$('#ftm').checked)x.tmp=1;const al=+($('#fal')&&$('#fal').value)||0;if(al)x.al=al;S.shifts.push(x);lg(`追加${x.tmp?'（仮）':''} ${+sel.slice(5,7)}/${+sel.slice(8)} ${xlName(j)} ${ft(x.s)}〜${ft(x.e)}（${yen(calc(x).p)}）`);save();R()}
 function delS(id){const o=S.shifts.find(x=>x.id===id),oj=o&&J(o.job);if(o)lg(`削除 ${+o.date.slice(5,7)}/${+o.date.slice(8)} ${oj?xlName(oj):'?'} ${ft(o.s)}〜${ft(o.e)}`);S.shifts=S.shifts.filter(x=>x.id!==id);save();R()}
+
 function up(i,k,v){S.jobs[i][k]=['wage','brk','len','gap'].includes(k)?+v:v;save()}
 function jobs(){return S.jobs.map((j,i)=>`<div class=card><details ${OP.has('j'+j.id)?'open':''} ontoggle="togOP('j${j.id}',this.open)"><summary style="font-weight:700;cursor:pointer;padding:4px 0"><span style="color:${j.color}">●</span> ${esc(xlName(j))}　<small>${yen(j.wage)}${j.kind==='lesson'?'（塾）':''}</small></summary><div class=f><input value="${esc(j.name)}" oninput="up(${i},'name',this.value)"><input type=color value="${j.color}" oninput="up(${i},'color',this.value)"></div><div class=f><label>Excelの行名（収入表と連動）<input value="${esc(xlName(j))}" oninput="up(${i},'xl',this.value)"></label></div><div class=f><label>交通費（1回あたり・円）<input type=number value=${j.tr||0} oninput="up(${i},'tr',this.value)"></label></div><div class=f><label>仮の概算（1日あたり・円／空欄なら全体の設定）<input type=number step=500 value=${j.tmpAmt||''} placeholder=${+S.tmpAmt||9500} oninput="up(${i},'tmpAmt',this.value)"></label></div><div><small>時給の変更（選んだ月から新しい金額になり、それ以前は上の金額のまま）</small>${(j.wh||[]).map((h,k)=>`<div class=row><span>${h.from.replace('-','年')}月〜</span><span>${yen(h.w)}</span><button class=sub onclick="delW(${i},${k})">削除</button></div>`).join('')}<div class=f><label>変更する月<input type=month id=wm${i}></label><label>新しい金額(円)<input type=number id=wv${i}></label></div><button class=sub onclick="addW(${i})">時給変更を追加</button></div>`+
 (j.kind==='lesson'?`<div class=f><label>1コマ(分)<input type=number value=${j.len} oninput="up(${i},'len',this.value)"></label><label>休み時間(分)<input type=number value=${j.gap} oninput="up(${i},'gap',this.value)"></label></div><div class=f><label>給与方式<select onchange="up(${i},'pay',this.value)"><option value=hour ${j.pay==='hour'?'selected':''}>時給（コマ時間で按分）</option><option value=lesson ${j.pay==='lesson'?'selected':''}>1コマ単価</option></select></label><label>金額(円)<input type=number value=${j.wage} oninput="up(${i},'wage',this.value)"></label></div>`:
@@ -989,6 +1092,7 @@ function delT(i,k){S.jobs[i].tpl.splice(k,1);save();R()}
 function delJ(i){lg(`バイト削除 ${xlName(S.jobs[i])}`);const id=S.jobs[i].id;S.jobs.splice(i,1);S.shifts=S.shifts.filter(x=>x.job!==id);save();R()}
 function newJ(k){const c=['#d6336c','#7048e8','#0c8599','#f08c00','#5c940d'][S.jobs.length%5];
 S.jobs.push(k==='lesson'?{id:uid(),name:'新しい塾',color:c,kind:'lesson',wage:1500,pay:'hour',len:50,gap:10}:{id:uid(),name:'新しいバイト',color:c,kind:'shift',wage:1100,night:true,brk:0,tpl:[]});lg('バイトを新規登録');save();R()}
+
 function A(id){return S.auto[id]||(S.auto[id]={per:0,days:[1,2,3,4,5],t:0,st:'17:00',n:3})}
 function setA(id,k,v){A(id)[k]=v;save()}
 function togD(id,d,on){const a=A(id);a.days=on?[...new Set([...a.days,d])]:a.days.filter(x=>x!==d);save()}
@@ -1008,7 +1112,36 @@ if(j.kind==='lesson'){x.s=un(a.st);x.n=a.n;x.e=x.s+x.n*j.len+(x.n-1)*j.gap}else{
 if(bad(x)){continue}S.shifts.push(x);got++;add++}
 if(got<cnt)skip+=cnt-got})});
 save();V='cal';R();alert(`${add}件のシフトを提案しました`+(skip?`（調整できず${skip}件は入れていません）`:''))}
-let incY=new Date().getFullYear();
-const ymov=d=>{incY+=d;R()};
-const xlName=j=>j.xl||({a:'しらこばと',b:'ララテラス',c:'塾'})[j.id]||j.name;
-function yearData(){const t={},n=new Date(),td=n.getFullYear()+'-'+P(n.getMonth()+1)+'-'+P(n.getDate());S.jobs.forEach(j=>t[j.id]={m:Array(12).fill(0),d:0});S.shifts.forEach(x=>{if(+x.date.slice(0,4)!==incY||!t[x.job])return;const p=calc(x).p;t[x.job].m[+x.date.slice(5,7)-1]+=p;if(x.date<=td)t[x.
+
+function R(){
+  document.title=docTitle();
+  const app=$('#app');
+  if(!app)return;
+  if(!CURR_USER){
+    app.innerHTML=authView()+verTag();
+    return;
+  }
+  const tabs=[['cal','📅 シフト'],['inc','💴 収入'],['jobs','💼 バイト'],['sch','🏫 時間割'],['auto','✨ 自動']];
+  const body=V==='cal'?calW():V==='inc'?incAll():V==='jobs'?jobs():V==='sch'?sch2():auto();
+  app.innerHTML=authHeader()+
+    `<div class="tabs noprint">${tabs.map(([k,l])=>`<button class="${V===k?'on':''}" onclick="V='${k}';R()">${l}</button>`).join('')}</div>`+
+    body+
+    sheet()+impSheet()+dlSheet()+
+    termPanel()+
+    printSheet()+monthSheet()+yearSheet()+
+    undoBar()+verTag();
+}
+
+(function init(){
+  const savedUid=getCurrUserId();
+  if(savedUid){
+    CURR_USER=savedUid;
+    KEY=userKey(savedUid);
+    migrateLegacyIfNeeded(savedUid);
+    S=load();
+    LAST=JSON.stringify(S);
+    if(SYNC_CFG.autoPull)pullCloud(true);
+  }
+  R();
+})();
+</script></body></html>
