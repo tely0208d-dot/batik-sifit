@@ -37,17 +37,113 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1p
 @media print{#app>.ps.yr{display:none!important}html.pyr #app>.ps.yr{display:flex!important}html.pyr #app>.ps.mo{display:none!important}.yt{width:100%;border-collapse:collapse;font-size:10px}.yt th,.yt td{border:1px solid #777;padding:1mm 1.5mm;text-align:right}.yt th{background:#eee;text-align:center}.yt td:first-child,.yt th:first-child{text-align:left}.yk{display:flex;gap:3mm}.yk>div{flex:1;border:1px solid #555;border-radius:1.5mm;padding:2mm;font-size:10px}.yk b{font-size:15px}.ybar{height:3mm;border:1px solid #555;margin:1mm 0}.ybar>i{display:block;height:100%;background:#555}}
 .cw{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}.cr{margin-top:10px}@media(min-width:900px){#app{max-width:1100px}.cw{grid-template-columns:minmax(0,1fr) 360px}.cr{margin-top:0;position:sticky;top:8px;align-self:start;max-height:calc(100vh - 16px);overflow:auto}}
 @media print{#app>.ps.ms{display:none!important}html.pms #app>.ps.ms{display:flex!important}html.pms #app>.ps.mo,html.pms #app>.ps.yr{display:none!important}html.pyr #app>.ps.ms{display:none!important}}
+.auth-wrap{max-width:420px;margin:32px auto;background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:18px}
+.auth-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;padding:8px 12px;background:var(--card);border:1px solid var(--bd);border-radius:10px;font-size:13px}
 </style></head><body><div id="app"></div>
 <script>
-const $=s=>document.querySelector(s),KEY='baito-v1',WD=['日','月','火','水','木','金','土'],P=n=>String(n).padStart(2,'0');
+const $=s=>document.querySelector(s),BASE_KEY='baito-v1',USERS_KEY='baito-users-v1',CURR_USER_KEY='baito-curr-user-v1',WD=['日','月','火','水','木','金','土'],P=n=>String(n).padStart(2,'0');
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let CURR_USER=null,KEY=BASE_KEY,authMode='login',authErr='';
+
+function loadUsers(){try{const x=localStorage.getItem(USERS_KEY);return x?JSON.parse(x):{}}catch(e){return{}}}
+function saveUsers(u){try{localStorage.setItem(USERS_KEY,JSON.stringify(u))}catch(e){}}
+function getCurrUserId(){try{return localStorage.getItem(CURR_USER_KEY)||null}catch(e){return null}}
+function setCurrUserId(id){try{if(id)localStorage.setItem(CURR_USER_KEY,id);else localStorage.removeItem(CURR_USER_KEY)}catch(e){}}
+function userKey(id){return BASE_KEY+'::u::'+encodeURIComponent(id)}
+
+async function hashPw(id,pw){
+  const msg=id.trim().toLowerCase()+':'+pw;
+  try{
+    if(window.crypto&&crypto.subtle&&window.isSecureContext){
+      const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(msg));
+      return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');
+    }
+  }catch(e){}
+  let h=2166136261;
+  for(let i=0;i<msg.length;i++){h^=msg.charCodeAt(i);h=Math.imul(h,16777619)}
+  return 'fnv1a_'+(h>>>0).toString(16);
+}
+
+function migrateLegacyIfNeeded(id){
+  const uk=userKey(id);
+  try{
+    if(!localStorage.getItem(uk)){
+      const leg=localStorage.getItem(BASE_KEY);
+      if(leg)localStorage.setItem(uk,leg);
+    }
+  }catch(e){}
+}
+
+function enterSession(id){
+  CURR_USER=id;
+  KEY=userKey(id);
+  setCurrUserId(id);
+  migrateLegacyIfNeeded(id);
+  UH=[];RH=[];LT=0;S=load();LAST=JSON.stringify(S);authErr='';
+  R();
+}
+
+function logout(){
+  CURR_USER=null;
+  KEY=BASE_KEY;
+  setCurrUserId(null);
+  authErr='';
+  R();
+}
+
+async function submitAuth(ev){
+  ev.preventDefault();
+  authErr='';
+  const idInput=$('#authId'),pwInput=$('#authPw');
+  const id=(idInput&&idInput.value||'').trim();
+  const pw=(pwInput&&pwInput.value)||'';
+  if(!id||id.length<2){authErr='IDは2文字以上で入力してください';R();return}
+  if(!pw||pw.length<4){authErr='パスワードは4文字以上で入力してください';R();return}
+  const users=loadUsers();
+  const digest=await hashPw(id,pw);
+  if(authMode==='register'){
+    if(users[id]){authErr='このIDはすでに登録されています。ログインしてください';R();return}
+    users[id]={pwHash:digest,createdAt:Date.now()};
+    saveUsers(users);
+    enterSession(id);
+  }else{
+    if(!users[id]){authErr='IDが見つかりません。「新規登録」から作成してください';R();return}
+    if(users[id].pwHash!==digest){authErr='パスワードが正しくありません';R();return}
+    enterSession(id);
+  }
+}
+
+function authView(){
+  const users=loadUsers(),ids=Object.keys(users);
+  return `<div class=auth-wrap>
+    <h2 style="margin:0 0 6px">バイトシフト調整 ver47</h2>
+    <small>IDとパスワードでアカウントごとのデータを管理します（このブラウザ内に保存）。</small>
+    <div class=tabs style="margin-top:12px">
+      <button type=button class="${authMode==='login'?'on':''}" onclick="authMode='login';authErr='';R()">ログイン</button>
+      <button type=button class="${authMode==='register'?'on':''}" onclick="authMode='register';authErr='';R()">新規登録</button>
+    </div>
+    <form onsubmit="submitAuth(event)">
+      <div class=f><label>ID（ユーザー名）<input id=authId autocomplete=username placeholder="例：taro_shift" autocapitalize=off autocorrect=off></label></div>
+      <div class=f><label>パスワード（4文字以上）<input type=password id=authPw autocomplete="${authMode==='login'?'current-password':'new-password'}" placeholder="••••"></label></div>
+      ${authErr?`<div class=warn style="margin:6px 0">${esc(authErr)}</div>`:''}
+      <button type=submit class=pri>${authMode==='login'?'ログインする':'アカウントを作成する'}</button>
+    </form>
+    ${ids.length?`<div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--bd)"><small>登録済みID：${ids.map(x=>esc(x)).join('、 ')}</small></div>`:''}
+  </div>`;
+}
+
+function authHeader(){
+  if(!CURR_USER)return'';
+  return `<div class="auth-bar noprint"><span>👤 ログイン中：<b>${esc(CURR_USER)}</b></span><button type=button class=sub style="padding:4px 10px;font-size:12px" onclick="logout()">ログアウト</button></div>`;
+}
+
 const def=()=>({jobs:[
 {id:'a',name:'バイトA（シフト割メモ）',color:'#3b6cf6',kind:'shift',wage:1200,night:true,brk:0,tpl:[{n:'早 16-22（平日・週末）',s:960,e:1320},{n:'中 18-23（金）',s:1080,e:1380},{n:'中 17-23（土・祝）',s:1020,e:1380},{n:'遅 19-ラスト(24時仮)',s:1140,e:1440}]},
 {id:'b',name:'バイトB（LINE＋食べログ）',color:'#e8590c',kind:'shift',wage:1200,night:true,brk:0,tpl:[{n:'10-24',s:600,e:1440},{n:'6-10',s:360,e:600},{n:'9-24',s:540,e:1440},{n:'9-閉店(翌4時)',s:540,e:1680}]},
 {id:'c',name:'塾',color:'#2f9e44',kind:'lesson',wage:1500,pay:'hour',len:50,gap:10}],shifts:[],auto:{}});
 function load(){let r;try{const x=localStorage.getItem(KEY);if(x)r=JSON.parse(x)}catch(e){}r=r||def();r.sch=r.sch||SD();if(!r.sch.terms)r.sch.terms=[{id:'t0',name:'日程1',start:r.sch.start,end:r.sch.end,week:r.sch.week||{}}];return r}
-function save(){const now=JSON.stringify(S);if(now!==LAST){const t=Date.now();if(t-LT>1200){UH.push(LAST);if(UH.length>60)UH.shift()}LT=t;RH=[];LAST=now}try{localStorage.setItem(KEY,now)}catch(e){}}
-let UH=[],RH=[],LT=0,S=load(),LAST=JSON.stringify(S),cur=new Date(),V='cal',sel=null,fj=null;cur=new Date(cur.getFullYear(),cur.getMonth(),1);
+function save(){if(!CURR_USER)return;const now=JSON.stringify(S);if(now!==LAST){const t=Date.now();if(t-LT>1200){UH.push(LAST);if(UH.length>60)UH.shift()}LT=t;RH=[];LAST=now}try{localStorage.setItem(KEY,now)}catch(e){}}
+let UH=[],RH=[],LT=0,S=def(),LAST=JSON.stringify(S),cur=new Date(),V='cal',sel=null,fj=null;cur=new Date(cur.getFullYear(),cur.getMonth(),1);
 const uid=()=>Math.random().toString(36).slice(2,9),tm=m=>P(Math.floor(m/60)%24)+':'+P(m%60),un=t=>{const[a,b]=t.split(':').map(Number);return a*60+b};
 const hr=m=>+(m/60).toFixed(1),ft=m=>tm(m)+(m>=1440?'(翌)':''),yen=n=>'¥'+Math.round(n).toLocaleString();
 const ds=(y,m,d)=>y+'-'+P(m+1)+'-'+P(d),di=s=>{const[y,m,d]=s.split('-').map(Number);return Math.floor(Date.UTC(y,m-1,d)/864e5)};
@@ -278,7 +374,7 @@ let DM=new Set();
 const VER=47;
 function undo(){if(Date.now()-ubSupp<500||!UH.length)return;RH.push(LAST);LAST=UH.pop();S=JSON.parse(LAST);LT=0;try{localStorage.setItem(KEY,LAST)}catch(e){}DM.clear();PS.clear();R()}
 function redo(){if(Date.now()-ubSupp<500||!RH.length)return;UH.push(LAST);LAST=RH.pop();S=JSON.parse(LAST);LT=0;try{localStorage.setItem(KEY,LAST)}catch(e){}DM.clear();PS.clear();R()}
-function verTag(){return `<div class=noprint style="text-align:center;color:var(--mu);font-size:11px;margin-top:12px">バイトシフト調整 ver${VER}</div>`}
+function verTag(){return `<div class=noprint style="text-align:center;color:var(--mu);font-size:11px;margin-top:12px">バイトシフト調整 ver${VER}${CURR_USER?'（ID: '+esc(CURR_USER)+'）':''}</div>`}
 let UP=null,ubT=null,ubD=null,ubSupp=0;try{UP=JSON.parse(localStorage.getItem('baito-undo-pos')||'null')}catch(e){}
 function ubDown(e){const el=e.currentTarget,r=el.getBoundingClientRect();ubD={sx:e.clientX,sy:e.clientY,ox:r.left,oy:r.top,drag:false,el,id:e.pointerId};clearTimeout(ubT);ubT=setTimeout(()=>{if(ubD){ubD.drag=true;el.style.outline='3px solid var(--ac)';try{el.setPointerCapture(ubD.id)}catch(_){}if(navigator.vibrate)try{navigator.vibrate(20)}catch(_){}}},450)}
 function ubMove(e){if(!ubD)return;if(!ubD.drag){if(Math.hypot(e.clientX-ubD.sx,e.clientY-ubD.sy)>8){clearTimeout(ubT);ubD=null}return}e.preventDefault();const el=ubD.el;let x=ubD.ox+e.clientX-ubD.sx,y=ubD.oy+e.clientY-ubD.sy;x=Math.max(0,Math.min(innerWidth-el.offsetWidth,x));y=Math.max(0,Math.min(innerHeight-el.offsetHeight,y));el.style.left=x+'px';el.style.top=y+'px';el.style.bottom='auto';el.style.transform='none';UP={x,y}}
@@ -394,7 +490,12 @@ S.jobs.forEach(j=>{t[j.id].m.forEach((v,i)=>mt[i]+=v);done+=t[j.id].d;all+=t[j.i
 const nz=mt.filter(v=>v>0),avg=nz.length?nz.reduce((a,b)=>a+b,0)/nz.length:0,un2=S.jobs.filter(j=>!XN.includes(xlName(j))),c=v=>`<td style="font-size:12px">${v?Math.round(v).toLocaleString():''}</td>`;
 return `<div class=bar><button onclick="ymov(-1)">‹</button><b>${incY}年</b><button onclick="ymov(1)">›</button></div><button class=sub onclick="prYear()" style="margin-bottom:10px">🖨 年間決算を印刷 / PDFにする</button><div class=sum style="margin:0 0 10px">現時点の合計（今日まで）<b> ${yen(done)}</b><br>年間見込み（予定を含む）<b> ${yen(all)}</b><br>限度 <input type=number value=${lim} style="width:120px;display:inline" oninput="S.limit=+this.value;save()"> 円　残り <b${lim-all<0?' class=warn':''}>${yen(lim-all)}</b><br><small>月平均 ${yen(avg)}（収入のある月のみ）／金額には交通費を含みます／限度の初期値はExcelの123万円</small></div><div class=card style="overflow-x:auto"><table style="min-width:860px"><tr><th>バイト</th>${[...Array(12)].map((_,i)=>`<th>${i+1}月</th>`).join('')}<th>合計</th></tr>`+S.jobs.map(j=>`<tr><td style="color:${j.color}">${esc(xlName(j))}</td>${t[j.id].m.map(c).join('')}<td><b>${Math.round(t[j.id].m.reduce((a,b)=>a+b,0)).toLocaleString()}</b></td></tr>`).join('')+`<tr><td><b>月の合計</b></td>${mt.map(c).join('')}<td><b>${Math.round(all).toLocaleString()}</b></td></tr></table></div>${cmp(t)}<div class=card><b>Excelに反映</b><br><small>「給料計算」シートの C9:N11（塾・しらこばと・ララテラス）に貼り付けると、Excelの合計・残り・月平均の式がそのまま動きます。</small><textarea id=tsv readonly rows=3 wrap=off style="width:100%;font:12px monospace;margin-top:6px">${xrows(t)}</textarea><button class=pri onclick="cpx()">コピー</button><small id=cpm></small>${un2.length?`<br><small>Excelに行がないバイト：${un2.map(j=>esc(xlName(j))).join('、')}（「バイト」タブのExcelの行名で合わせられます）</small>`:''}</div>`}
 function brkInit(){let ch=0;S.jobs.forEach(j=>{if(!j.brkInit&&j.kind!=='lesson'){if(/谷津/.test((j.xl||'')+j.name))j.brk=30;j.brkInit=1;ch=1}});if(ch)save()}
-function R(){const _cr=document.querySelector('.cr'),_cs=_cr?_cr.scrollTop:0,_sh=document.querySelector('.sh'),_ss=_sh?_sh.scrollTop:0,_wy=window.scrollY;brkInit();document.title=docTitle();const T=[['cal','カレンダー'],['sch','時間割'],['inc','収入'],['jobs','バイト']];
-$('#app').innerHTML=`<div class=tabs>${T.map(([k,n])=>`<button class="${V===k?'on':''}" onclick="V='${k}';R()">${n}</button>`).join('')}</div>`+({cal:calW,sch:sch2,inc:incAll,jobs})[V]()+sheet()+impSheet()+dlSheet()+printSheet()+yearSheet()+monthSheet()+verTag()+undoBar();if(sel)est();const c2=document.querySelector('.cr');if(c2)c2.scrollTop=_cs;const s2=document.querySelector('.sh');if(s2)s2.scrollTop=_ss;window.scrollTo(0,_wy)}
+function R(){
+  if(!CURR_USER){document.title='ログイン - バイトシフト調整ver47';$('#app').innerHTML=authView();return}
+  const _cr=document.querySelector('.cr'),_cs=_cr?_cr.scrollTop:0,_sh=document.querySelector('.sh'),_ss=_sh?_sh.scrollTop:0,_wy=window.scrollY;brkInit();document.title=docTitle();const T=[['cal','カレンダー'],['sch','時間割'],['inc','収入'],['jobs','バイト']];
+  $('#app').innerHTML=authHeader()+`<div class=tabs>${T.map(([k,n])=>`<button class="${V===k?'on':''}" onclick="V='${k}';R()">${n}</button>`).join('')}</div>`+({cal:calW,sch:sch2,inc:incAll,jobs})[V]()+sheet()+impSheet()+dlSheet()+printSheet()+yearSheet()+monthSheet()+verTag()+undoBar();if(sel)est();const c2=document.querySelector('.cr');if(c2)c2.scrollTop=_cs;const s2=document.querySelector('.sh');if(s2)s2.scrollTop=_ss;window.scrollTo(0,_wy)
+}
+const initUser=getCurrUserId();
+if(initUser&&loadUsers()[initUser]){CURR_USER=initUser;KEY=userKey(initUser);migrateLegacyIfNeeded(initUser);S=load();LAST=JSON.stringify(S)}
 R();
 </script></body></html>
